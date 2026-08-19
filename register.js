@@ -44,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             Swal.fire({ icon: 'success', title: 'Account created', text: result.message, showConfirmButton: false, timer: 1500 })
-                .then(() => { window.location.href = 'player/dashboard.php'; });
+                .then(() => { window.location.href = 'login.php'; });
         } catch (error) {
             console.error('Registration error:', error);
             Swal.fire({ icon: 'error', title: 'Registration failed', text: 'Please try again in a moment.' });

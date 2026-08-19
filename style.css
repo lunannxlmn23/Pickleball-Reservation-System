@@ -338,6 +338,20 @@ body {
 .form-switch a:focus-visible {
     text-decoration: underline;
 }
+/* Login event messages */
+
+.password-hint {
+    min-height: 20px;
+    margin: 14px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.password-hint {
+    margin-top: 8px;
+}
+
 /* Error message */
 
 .message {

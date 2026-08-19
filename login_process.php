@@ -6,13 +6,13 @@ header("Content-Type: application/json");
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    $email = trim($_POST['email'] ?? '');
+    $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    $sql = "SELECT * FROM users WHERE email = ? LIMIT 1";
+    $sql = "SELECT * FROM users WHERE username = ? LIMIT 1";
 
     $stmt = $conn->prepare($sql);
-    $stmt->bind_param("s", $email);
+    $stmt->bind_param("s", $username);
     $stmt->execute();
 
     $result = $stmt->get_result();
@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $validPassword = password_verify($password, $user['password']) || hash_equals($user['password'], $password);
 
         if (!$validPassword) {
-            echo json_encode(['success' => false, 'message' => 'Invalid Email or Password']);
+            echo json_encode(['success' => false, 'message' => 'Invalid username or password']);
             $stmt->close();
             exit();
         }
@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         }
     } else {
-        echo json_encode(['success' => false, 'message' => 'Invalid Email or Password']);
+        echo json_encode(['success' => false, 'message' => 'Invalid username or password']);
     }
 
     $stmt->close();

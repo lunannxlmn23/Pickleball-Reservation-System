@@ -43,6 +43,11 @@
                     </div>
 
                     <div class="form-group">
+                        <label for="username">Username</label>
+                        <input type="text" id="username" name="username" placeholder="Choose a username" autocomplete="username" maxlength="50" pattern="[A-Za-z0-9_]{3,50}" required>
+                    </div>
+
+                    <div class="form-group">
                         <label for="email">Email address</label>
                         <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" maxlength="200" required>
                     </div>

@@ -45,22 +45,25 @@
 
         <!-- RIGHT — LOGIN FORM -->
         <section class="login-panel">
-            <div class="login-form-wrap">
+            <!-- Container used to demonstrate event capturing and bubbling. -->
+            <div class="login-form-wrap" id="loginContainer">
 
                 <p class="form-eyebrow">Welcome back</p>
                 <h2>Sign in to PickleReserve</h2>
                 <p class="form-subtext">Access your court reservations and schedules.</p>
 
-                <form id = "loginForm" class="login-form">
+                <form id="loginForm" class="login-form" novalidate>
 
                     <div class="form-group">
-                        <label for="email">Email address</label>
+                        <label for="username">Username</label>
                         <input
-                            type="email"
-                            id="email"
-                            name="email"
-                            placeholder="you@example.com"
+                            type="text"
+                            id="username"
+                            name="username"
+                            placeholder="Enter your username"
                             autocomplete="username"
+                            maxlength="50"
+                            pattern="[A-Za-z0-9_]{3,50}"
                             required
                         >
                     </div>
@@ -93,10 +96,13 @@
                         </div>
                     </div>
 
-                    <button type="submit" class="btn-login">Log In</button>
+                    <!-- This button is the login click event source. -->
+                    <button type="submit" class="btn-login" id="loginButton">Log In</button>
                     <p class="form-switch">New to PickleReserve? <a href="register.php">Create an account</a></p>
 
                 </form>
+
+                <p id="passwordHint" class="password-hint" aria-live="polite"></p>
 
                 <?php if (!empty($message)): ?>
                     <div class="message" role="alert">
