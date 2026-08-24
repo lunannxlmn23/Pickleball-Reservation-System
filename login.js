@@ -8,36 +8,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggleButton = document.getElementById('togglePassword');
     const eyeIcon = document.getElementById('eyeIcon');
 
-    // A simple Notification Center: observers receive named login events.
-    const notificationCenter = {
-        listeners: {},
-        subscribe(eventName, listener) {
-            (this.listeners[eventName] ??= []).push(listener);
-        },
-        publish(eventName, detail) {
-            (this.listeners[eventName] ?? []).forEach((listener) => listener(detail));
-        }
-    };
-
-    const showNotification = ({ message, type = 'info', loading = false }) => {
+    const showAlert = (title, icon = 'info') => {
         Swal.fire({
-            icon: loading ? undefined : type,
-            title: message,
-            text: loading ? 'Please wait...' : undefined,
-            showConfirmButton: !loading,
-            allowOutsideClick: !loading,
-            didOpen: loading ? () => Swal.showLoading() : undefined
+            icon,
+            title
         });
     };
 
-    notificationCenter.subscribe('login:empty', () => showNotification({
-        message: 'Please enter both your username and password.', type: 'error'
-    }));
-    notificationCenter.subscribe('login:validating', () => showNotification({
-        message: 'Validating credentials...', loading: true
-    }));
-    notificationCenter.subscribe('login:success', (message) => showNotification({ message, type: 'success' }));
-    notificationCenter.subscribe('login:failure', (message) => showNotification({ message, type: 'error' }));
+    const showValidationLoading = () => {
+        Swal.fire({
+            title: 'Validating credentials...',
+            text: 'Please wait...',
+            allowEscapeKey: false,
+            allowOutsideClick: false,
+            showConfirmButton: false,
+            didOpen: () => Swal.showLoading()
+        });
+    };
+
+    const keepLoadingVisible = async (startedAt) => {
+        const remainingLoadingTime = 500 - (Date.now() - startedAt);
+        if (remainingLoadingTime > 0) {
+            await new Promise((resolve) => setTimeout(resolve, remainingLoadingTime));
+        }
+    };
 
     // Capturing runs container → button; bubbling runs button → container.
     container.addEventListener('click', (event) => {
@@ -47,24 +41,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.target === loginButton) console.info('Login click bubbled: button → container');
     });
 
-    const simulateSynchronousValidation = () => {
-        const stopAt = Date.now() + 150;
-        while (Date.now() < stopAt) { /* intentional short blocking delay for the synchronous example */ }
-    };
-
     async function handleLogin() {
         if (!usernameInput.value.trim() || !passwordInput.value) {
-            notificationCenter.publish('login:empty');
+            showAlert('Please enter all fields', 'error');
             return;
         }
 
-        if (!form.checkValidity()) {
-            notificationCenter.publish('login:failure', 'Please enter a valid username and password.');
-            return;
-        }
-
-        simulateSynchronousValidation();
-        notificationCenter.publish('login:validating');
+        // SweetAlert opens before the request and remains visible long enough to be seen.
+        showValidationLoading();
+        const loadingStartedAt = Date.now();
 
         try {
             // fetch is asynchronous: the browser is not blocked while it waits for the server.
@@ -73,19 +58,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: new FormData(form)
             });
             const result = await response.json();
+            await keepLoadingVisible(loadingStartedAt);
 
             if (!result.success) {
-                notificationCenter.publish('login:failure', result.message);
+                showAlert(result.message, 'error');
                 return;
             }
 
-            notificationCenter.publish('login:success', result.message);
+            showAlert(result.message, 'success');
             setTimeout(() => {
                 window.location.href = result.role === 'admin' ? 'admin/dashboard.php' : 'player/dashboard.php';
             }, 1500);
         } catch (error) {
             console.error('Login error:', error);
-            notificationCenter.publish('login:failure', 'Unable to contact the server. Please try again.');
+            await keepLoadingVisible(loadingStartedAt);
+            showAlert('Unable to contact the server. Please try again.', 'error');
         }
     }
 
@@ -110,9 +97,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Focus/blur event: show a small password hint while the field is active.
-    passwordInput.addEventListener('focus', () => {
-        passwordHint.textContent = 'Enter the password for this account.';
-    });
+    // passwordInput.addEventListener('focus', () => {
+    //     passwordHint.textContent = 'Enter the password for this account.';
+    // });
     passwordInput.addEventListener('blur', () => {
         passwordHint.textContent = '';
     });
