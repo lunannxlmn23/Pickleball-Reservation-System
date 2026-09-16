@@ -21,6 +21,30 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const form = document.getElementById('registerForm');
+
+    // EVENT FLOW: account creation -> "userActionComplete" -> multiple handlers.
+    // The CustomEvent detail object is the event data shared with every handler.
+    function logRegistrationEvent(event) {
+        console.log(`Handler 1: New account recorded for ${event.detail.username}.`);
+    }
+
+    function showRegistrationStatus(event) {
+        console.log(`Handler 2: ${event.detail.username}'s account status is ${event.detail.status}.`);
+    }
+
+    function prepareLoginPage(event) {
+        console.log(`Handler 3: Login page redirect is ready at ${event.detail.completedAt}.`);
+    }
+
+    document.addEventListener('userActionComplete', logRegistrationEvent);
+    document.addEventListener('userActionComplete', showRegistrationStatus);
+    document.addEventListener('userActionComplete', prepareLoginPage);
+
+    // Anonymous arrow-function handler required for the activity.
+    document.addEventListener('userActionComplete', (event) => {
+        console.log(`Lambda handler: New player account detected for ${event.detail.email}.`);
+    });
+
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!form.checkValidity()) {
@@ -42,6 +66,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 Swal.fire({ icon: 'error', title: 'Registration failed', text: result.message });
                 return;
             }
+
+            document.dispatchEvent(new CustomEvent('userActionComplete', {
+                detail: {
+                    action: 'registration',
+                    username: document.getElementById('username').value.trim(),
+                    email: document.getElementById('email').value.trim(),
+                    status: 'created',
+                    completedAt: new Date().toLocaleString()
+                }
+            }));
 
             Swal.fire({ icon: 'success', title: 'Account created', text: result.message, showConfirmButton: false, timer: 1500 })
                 .then(() => { window.location.href = 'login.php'; });

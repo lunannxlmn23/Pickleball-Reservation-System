@@ -33,6 +33,30 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    // EVENT FLOW: successful login -> "userActionComplete" -> multiple handlers.
+    // The CustomEvent detail object is the event data shared with every handler.
+    //#2
+    function logLoginEvent(event) {
+        console.log(`Handler 1: Login recorded for ${event.detail.username}.`);
+    }
+
+    function showLoginStatus(event) {
+        console.log(`Handler 2: ${event.detail.username} was authenticated as ${event.detail.role}.`);
+    }
+
+    function prepareLoginRedirect(event) {
+        console.log(`Handler 3: Dashboard redirect is ready at ${event.detail.completedAt}.`);
+    }
+
+    document.addEventListener('userActionComplete', logLoginEvent);
+    document.addEventListener('userActionComplete', showLoginStatus);
+    document.addEventListener('userActionComplete', prepareLoginRedirect);
+
+    // Anonymous arrow-function handler required for the activity.
+    document.addEventListener('userActionComplete', (event) => {
+        console.log(`Lambda handler: Welcome back, ${event.detail.username}!`);
+    });
+
     // Capturing runs container → button; bubbling runs button → container.
     container.addEventListener('click', (event) => {
         if (event.target === loginButton) console.info('Login click captured: container → button');
@@ -64,6 +88,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 showAlert(result.message, 'error');
                 return;
             }
+            //#1 event dispatch: triggers all handlers listening for the "userActionComplete" event.
+
+            document.dispatchEvent(new CustomEvent('userActionComplete', {
+                //#4 event data
+                detail: {
+                    action: 'login',
+                    username: usernameInput.value.trim(),
+                    role: result.role,
+                    completedAt: new Date().toLocaleString()
+                }
+            }));
 
             showAlert(result.message, 'success');
             setTimeout(() => {
