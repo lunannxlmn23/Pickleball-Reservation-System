@@ -1,0 +1,207 @@
+<?php
+
+require_once __DIR__ . '/../auth.php';
+
+final class OwnerError extends RuntimeException {}
+
+function ownerInteger(mixed $value): ?int
+{
+    if (!is_int($value) && !is_string($value)) {
+        return null;
+    }
+    $number = filter_var($value, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1, 'max_range' => 2147483647],
+    ]);
+    return $number === false ? null : $number;
+}
+
+function ownerSessionId(): int
+{
+    startAuthSession();
+    $id = ownerInteger($_SESSION['user_id'] ?? null);
+    if ($id === null) {
+        throw new OwnerError('Sign in to view assigned facilities.', 401);
+    }
+    return $id;
+}
+
+function ownerDb(): mysqli
+{
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    require __DIR__ . '/../config.php';
+    $conn->set_charset('utf8mb4');
+    $conn->query("SET SESSION time_zone = '+00:00'");
+    return $conn;
+}
+
+function ownerRows(mysqli $db, string $sql, array $params): array
+{
+    return $db->execute_query($sql, $params)->fetch_all(MYSQLI_ASSOC);
+}
+
+function ownerAccount(mysqli $db, int $ownerId, bool $lock = false): array
+{
+    $account = ownerRows($db, "SELECT fullname FROM users WHERE id = ? AND role = 'owner'"
+        . ($lock ? ' FOR UPDATE' : ''), [$ownerId])[0] ?? null;
+    if ($account === null) {
+        throw new OwnerError('Owner access is required.', 403);
+    }
+    return $account;
+}
+
+function ownerFacilities(mysqli $db, int $ownerId): array
+{
+    return ownerRows($db, "SELECT f.facility_id, f.facility_name, f.facility_type, f.address, f.listing_status,
+        b.barangay_name
+        FROM facility_owners a JOIN facilities f ON f.facility_id = a.facility_id
+        JOIN barangays b ON b.barangay_id = f.barangay_id
+        WHERE a.owner_id = ? AND a.assignment_status = 'Active'
+        ORDER BY f.facility_name, f.facility_id", [$ownerId]);
+}
+
+function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
+{
+    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status
+        FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
+        WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'
+        ORDER BY c.court_name, c.court_id", [$ownerId, $facilityId]);
+}
+
+function ownerPage(mysqli $db, string $from, string $select, string $order, array $params, int $requested): array
+{
+    $size = 20;
+    $total = (int) ownerRows($db, "SELECT COUNT(*) AS total $from", $params)[0]['total'];
+    $pages = max(1, (int) ceil($total / $size));
+    $page = min($requested, $pages);
+    $rows = ownerRows($db, "SELECT $select $from ORDER BY $order LIMIT ? OFFSET ?",
+        [...$params, $size, ($page - 1) * $size]);
+    return compact('rows', 'total', 'page', 'pages');
+}
+
+function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
+    ?int $courtId = null, ?DateTimeImmutable $date = null): array
+{
+    $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
+        JOIN court_schedules s ON s.court_id = c.court_id
+        WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'";
+    $params = [$ownerId, $facilityId];
+    if ($courtId !== null) {
+        $from .= ' AND c.court_id = ?';
+        $params[] = $courtId;
+    }
+    if ($date !== null) {
+        $from .= ' AND s.start_time >= ? AND s.start_time < ?';
+        array_push($params, ownerUtc($date), ownerUtc($date->modify('+1 day')));
+    }
+    return ownerPage($db, $from,
+        'c.court_name, c.court_status, s.schedule_id, s.start_time, s.end_time, s.schedule_status, s.block_reason,
+        EXISTS (SELECT 1 FROM reservations r WHERE r.active_schedule_id = s.schedule_id) AS held,
+        EXISTS (SELECT 1 FROM reservations r WHERE r.schedule_id = s.schedule_id) AS has_reservations',
+        's.start_time DESC, s.schedule_id DESC', $params, $page);
+}
+
+function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page): array
+{
+    return ownerPage($db, "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
+        JOIN court_schedules s ON s.court_id = c.court_id
+        JOIN reservations r ON r.schedule_id = s.schedule_id
+        JOIN users player ON player.id = r.player_id
+        LEFT JOIN payments p ON p.reservation_id = r.reservation_id
+        LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
+        LEFT JOIN refunds f ON f.payment_id = p.payment_id
+        WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'",
+        'r.booking_reference, r.reservation_status, player.fullname AS player_name, c.court_name,
+        s.start_time, s.end_time, p.payment_status, t.check_in, t.check_out, f.refund_status',
+        's.start_time DESC, r.reservation_id DESC', [$ownerId, $facilityId], $page);
+}
+
+function ownerManilaDate(mixed $value, string $format): DateTimeImmutable
+{
+    $date = is_string($value) && !str_contains($value, "\0")
+        ? DateTimeImmutable::createFromFormat('!' . $format, $value, new DateTimeZone('Asia/Manila')) : false;
+    if ($date === false || $date->format($format) !== $value || $date->format('Y-m-d') < '1000-01-02'
+        || $date->format('Y-m-d') > '9999-12-30') {
+        throw new OwnerError('Enter a valid Manila date and time.', 400);
+    }
+    return $date;
+}
+
+function ownerUtc(DateTimeImmutable $date): string
+{
+    return $date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+}
+
+function ownerChangeSchedule(mysqli $db, int $ownerId, string $action, int $id,
+    ?DateTimeImmutable $start, ?string $reason): array
+{
+    $creating = $action === 'create_schedule';
+    $target = ownerRows($db, 'SELECT c.court_id, c.facility_id FROM courts c '
+        . ($creating ? '' : 'JOIN court_schedules s ON s.court_id = c.court_id ')
+        . "JOIN facility_owners a ON a.facility_id = c.facility_id
+        WHERE a.owner_id = ? AND a.assignment_status = 'Active' AND "
+        . ($creating ? 'c.court_id' : 's.schedule_id') . ' = ?', [$ownerId, $id])[0] ?? null;
+    if ($target === null) {
+        throw new OwnerError('Court or schedule not available.', 404);
+    }
+
+    // Admin assignment changes also take the facility lock before the assignment row.
+    $facilityId = (int) $target['facility_id'];
+    $courtId = (int) $target['court_id'];
+    $facility = ownerRows($db, 'SELECT listing_status FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
+    $court = ownerRows($db, 'SELECT court_status FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE',
+        [$courtId, $facilityId])[0] ?? null;
+    ownerAccount($db, $ownerId, true);
+    $assignment = ownerRows($db, 'SELECT assignment_status FROM facility_owners
+        WHERE facility_id = ? AND owner_id = ? FOR UPDATE', [$facilityId, $ownerId])[0] ?? null;
+    if (!$facility || !$court || ($assignment['assignment_status'] ?? null) !== 'Active') {
+        throw new OwnerError('Court or schedule not available.', 404);
+    }
+    if ($facility['listing_status'] !== 'Active' || ($action !== 'block_schedule' && $court['court_status'] !== 'Active')) {
+        throw new OwnerError('This facility or court is not eligible for that schedule change.', 409);
+    }
+
+    if ($creating) {
+        $startUtc = ownerUtc($start);
+        $end = $start->add(new DateInterval('PT1H'));
+        $endUtc = ownerUtc($end);
+        if ($end->getTimestamp() - $start->getTimestamp() !== 3600 || strlen($endUtc) !== 19) {
+            throw new OwnerError('The slot must span exactly 60 minutes within the supported date range.', 400);
+        }
+    } else {
+        $slot = ownerRows($db, 'SELECT start_time, end_time, schedule_status FROM court_schedules
+            WHERE schedule_id = ? AND court_id = ? FOR UPDATE', [$id, $courtId])[0] ?? null;
+        if ($slot === null) {
+            throw new OwnerError('Court or schedule not available.', 404);
+        }
+        $required = $action === 'block_schedule' ? 'Available' : 'Blocked';
+        if ($slot['schedule_status'] !== $required) {
+            throw new OwnerError('The schedule status has changed. Reload and try again.', 409);
+        }
+        $references = ownerRows($db, 'SELECT reservation_id FROM reservations WHERE schedule_id = ? LIMIT 1 FOR UPDATE', [$id]);
+        if ($references) {
+            throw new OwnerError('Schedules with reservations cannot be changed.', 409);
+        }
+        $startUtc = $slot['start_time'];
+        $endUtc = $slot['end_time'];
+    }
+    $overlap = ownerRows($db, 'SELECT schedule_id FROM court_schedules
+        WHERE court_id = ? AND start_time < ? AND end_time > ? AND schedule_id <> ? LIMIT 1 FOR UPDATE',
+        [$courtId, $endUtc, $startUtc, $creating ? 0 : $id]);
+    if ($startUtc <= gmdate('Y-m-d H:i:s')) {
+        throw new OwnerError('Choose a future schedule.', 400);
+    }
+    if ($overlap) {
+        throw new OwnerError('This schedule overlaps an existing slot for the same court.', 409);
+    }
+
+    if ($creating) {
+        $db->execute_query("INSERT INTO court_schedules (court_id, start_time, end_time, schedule_status)
+            VALUES (?, ?, ?, 'Available')", [$courtId, $startUtc, $endUtc]);
+    } else {
+        $db->execute_query('UPDATE court_schedules SET schedule_status = ?, block_reason = ? WHERE schedule_id = ?',
+            [$action === 'block_schedule' ? 'Blocked' : 'Available', $reason, $id]);
+    }
+    $day = (new DateTimeImmutable($startUtc, new DateTimeZone('UTC')))
+        ->setTimezone(new DateTimeZone('Asia/Manila'))->format('Y-m-d');
+    return ['facility' => $facilityId, 'court' => $courtId, 'date' => $day];
+}
