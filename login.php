@@ -52,7 +52,7 @@
                 <h2>Sign in to PickleReserve</h2>
                 <p class="form-subtext">Access your court reservations and schedules.</p>
 
-                <form id="loginForm" class="login-form" novalidate>
+                <form id="loginForm" class="login-form" method="post" action="login_process.php" novalidate>
 
                     <div class="form-group">
                         <label for="username">Username</label>

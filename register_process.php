@@ -1,80 +1,61 @@
 <?php
-session_start();
-require_once 'config.php';
 
-header('Content-Type: application/json');
+require_once __DIR__ . '/auth.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'message' => 'Method not allowed.']);
-    exit;
-}
+runAuthPost(static function (): void {
+    $fullname = trim(postString('fullname'));
+    $username = trim(postString('username'));
+    $email = trim(postString('email'));
+    $password = postString('password');
+    $confirmPassword = postString('confirm_password');
 
-$fullname = trim($_POST['fullname'] ?? '');
-$username = trim($_POST['username'] ?? '');
-$email = trim($_POST['email'] ?? '');
-$password = $_POST['password'] ?? '';
-$confirmPassword = $_POST['confirm_password'] ?? '';
+    if ($fullname === '' || $username === '' || $email === '' || $password === '' || $confirmPassword === '') {
+        authResponse(400, false, 'Please complete all fields.');
+    }
+    if (!preg_match('/\A.{1,200}\z/u', $fullname) || str_contains($fullname, "\0")) {
+        authResponse(400, false, 'Please enter a valid full name of up to 200 characters.');
+    }
+    if (!preg_match('/\A[A-Za-z0-9_]{3,50}\z/', $username)) {
+        authResponse(400, false, 'Username must be 3–50 characters and contain only letters, numbers, or underscores.');
+    }
+    if (strlen($email) > 200 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        authResponse(400, false, 'Please enter a valid email address.');
+    }
+    if (strlen($password) < 8 || strlen($password) > AUTH_BCRYPT_MAX_BYTES || str_contains($password, "\0")) {
+        authResponse(400, false, 'Use a password between 8 and ' . AUTH_BCRYPT_MAX_BYTES . ' bytes with no null characters.');
+    }
+    if ($password !== $confirmPassword) {
+        authResponse(400, false, 'Passwords do not match.');
+    }
 
-if ($fullname === '' || $username === '' || $email === '' || $password === '' || $confirmPassword === '') {
-    echo json_encode(['success' => false, 'message' => 'Please complete all fields.']);
-    exit;
-}
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    require __DIR__ . '/config.php';
+    $conn->set_charset('utf8mb4');
 
-if (strlen($fullname) > 200 || !preg_match('/^[A-Za-z0-9_]{3,50}$/', $username)) {
-    echo json_encode(['success' => false, 'message' => 'Username must be 3–50 characters and contain only letters, numbers, or underscores.']);
-    exit;
-}
+    $check = $conn->prepare('SELECT id FROM users WHERE username = ? OR email = ? LIMIT 1');
+    $check->bind_param('ss', $username, $email);
+    $check->execute();
+    $result = $check->get_result();
 
-if (strlen($email) > 200 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    echo json_encode(['success' => false, 'message' => 'Please enter a valid email address.']);
-    exit;
-}
-
-if (strlen($password) < 8) {
-    echo json_encode(['success' => false, 'message' => 'Your password must be at least 8 characters.']);
-    exit;
-}
-
-if ($password !== $confirmPassword) {
-    echo json_encode(['success' => false, 'message' => 'Passwords do not match.']);
-    exit;
-}
-
-$check = $conn->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
-$check->bind_param('s', $username);
-$check->execute();
-
-if ($check->get_result()->num_rows > 0) {
+    if ($result->num_rows > 0) {
+        authResponse(409, false, 'That username or email is already in use.');
+    }
     $check->close();
-    echo json_encode(['success' => false, 'message' => 'That username is already in use.']);
-    exit;
-}
-$check->close();
 
-$checkEmail = $conn->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
-$checkEmail->bind_param('s', $email);
-$checkEmail->execute();
+    $hashedPassword = password_hash($password, AUTH_PASSWORD_ALGORITHM);
+    $insert = $conn->prepare("INSERT INTO users (fullname, username, email, password, role) VALUES (?, ?, ?, ?, 'player')");
+    $insert->bind_param('ssss', $fullname, $username, $email, $hashedPassword);
 
-if ($checkEmail->get_result()->num_rows > 0) {
-    $checkEmail->close();
-    echo json_encode(['success' => false, 'message' => 'An account with this email already exists.']);
-    exit;
-}
-$checkEmail->close();
+    try {
+        $insert->execute();
+    } catch (mysqli_sql_exception $error) {
+        if ($error->getCode() === 1062) {
+            authResponse(409, false, 'That username or email is already in use.');
+        }
+        throw $error;
+    }
 
-$role = 'player';
-$hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-$insert = $conn->prepare('INSERT INTO users (fullname, username, email, password, role) VALUES (?, ?, ?, ?, ?)');
-$insert->bind_param('sssss', $fullname, $username, $email, $hashedPassword, $role);
-
-if ($insert->execute()) {
-    $_SESSION['user_id'] = $insert->insert_id;
-    $_SESSION['fullname'] = $fullname;
-    $_SESSION['role'] = $role;
-    echo json_encode(['success' => true, 'message' => 'Your player account has been created.', 'role' => $role]);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Unable to create your account. Please try again.']);
-}
-
-$insert->close();
+    authResponse(200, true, 'Your account has been created successfully! Please log in.', [
+        'redirect' => 'login.php',
+    ]);
+});

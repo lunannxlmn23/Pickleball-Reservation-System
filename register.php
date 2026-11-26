@@ -36,7 +36,7 @@
                 <h2>Create your account</h2>
                 <p class="form-subtext">Join PickleReserve and start booking your court.</p>
 
-                <form id="registerForm" class="login-form" novalidate>
+                <form id="registerForm" class="login-form" method="post" action="register_process.php" novalidate>
                     <div class="form-group">
                         <label for="fullname">Full name</label>
                         <input type="text" id="fullname" name="fullname" placeholder="Your full name" autocomplete="name" maxlength="200" required>

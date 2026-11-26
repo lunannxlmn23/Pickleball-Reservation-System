@@ -77,7 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             // fetch is asynchronous: the browser is not blocked while it waits for the server.
-            const response = await fetch('login_process.php', {
+            const response = await fetch(form.action, {
                 method: 'POST',
                 body: new FormData(form)
             });
@@ -102,7 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             showAlert(result.message, 'success');
             setTimeout(() => {
-                window.location.href = result.role === 'admin' ? 'admin/dashboard.php' : 'player/dashboard.php';
+                window.location.href = result.redirect;
             }, 1500);
         } catch (error) {
             console.error('Login error:', error);

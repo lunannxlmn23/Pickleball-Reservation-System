@@ -60,7 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            const response = await fetch('register_process.php', { method: 'POST', body: new FormData(form) });
+            const response = await fetch(form.action, { method: 'POST', body: new FormData(form) });
             const result = await response.json();
             if (!result.success) {
                 Swal.fire({ icon: 'error', title: 'Registration failed', text: result.message });
@@ -78,7 +78,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }));
 
             Swal.fire({ icon: 'success', title: 'Account created', text: result.message, showConfirmButton: false, timer: 1500 })
-                .then(() => { window.location.href = 'login.php'; });
+                .then(() => { window.location.href = result.redirect; });
         } catch (error) {
             console.error('Registration error:', error);
             Swal.fire({ icon: 'error', title: 'Registration failed', text: 'Please try again in a moment.' });
