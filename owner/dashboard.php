@@ -16,6 +16,11 @@ function ownerManilaTime(?string $value): string
         ->setTimezone(new DateTimeZone('Asia/Manila'))->format('M j, Y g:i A');
 }
 
+function ownerAmount(?string $amount): string
+{
+    return $amount === null ? 'Historical amount unavailable' : '₱' . number_format((float) $amount, 2);
+}
+
 function ownerPagination(array $result, array $params, string $key, string $label): void
 {
     $page = $result['page'];
@@ -45,7 +50,7 @@ try {
     $db = ownerDb();
     $account = ownerAccount($db, $ownerId);
 
-    if (array_diff(array_keys($_GET), ['facility', 'court', 'date', 'schedule_page', 'reservation_page'])) {
+    if (array_diff(array_keys($_GET), ['facility', 'court', 'date', 'schedule_page', 'reservation_page', 'reservation_status'])) {
         throw new OwnerError('This dashboard does not recognize that request.', 400);
     }
     $selected = ownerInteger($_GET['facility'] ?? null);
@@ -54,9 +59,12 @@ try {
     $courtInput = $_GET['court'] ?? '';
     $selectedCourt = ownerInteger($courtInput);
     $dateInput = $_GET['date'] ?? '';
+    $reservationStatus = $_GET['reservation_status'] ?? '';
+    $reservationStatuses = ['Pending', 'Approved', 'Confirmed', 'Checked In', 'Completed', 'No-Show', 'Cancelled', 'Expired', 'Rejected'];
     $date = $dateInput === '' ? null : ownerManilaDate($dateInput, 'Y-m-d');
     if ((isset($_GET['facility']) && $selected === null) || ($courtInput !== '' && $selectedCourt === null)
-        || $schedulePage === null || $reservationPage === null) {
+        || $schedulePage === null || $reservationPage === null
+        || (!is_string($reservationStatus) || ($reservationStatus !== '' && !in_array($reservationStatus, $reservationStatuses, true)))) {
         throw new OwnerError('Select a valid facility and page.', 400);
     }
 
@@ -74,12 +82,13 @@ try {
         $activeCourts = array_filter($courts, static fn (array $court): bool => $court['court_status'] === 'Active');
         $canManage = $facility['listing_status'] === 'Active';
         $schedules = ownerSchedules($db, $ownerId, $facilityId, $schedulePage, $selectedCourt, $date);
-        $reservations = ownerReservations($db, $ownerId, $facilityId, $reservationPage);
+        $reservations = ownerReservations($db, $ownerId, $facilityId, $reservationPage,
+            $reservationStatus === '' ? null : $reservationStatus);
         $params = ['facility' => $facilityId, 'court' => $selectedCourt, 'date' => $date?->format('Y-m-d'), 'schedule_page' => $schedules['page'],
-            'reservation_page' => $reservations['page']];
+            'reservation_page' => $reservations['page'], 'reservation_status' => $reservationStatus];
         $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
-        $notice = $_SESSION['owner_schedule_notice'] ?? null;
-        unset($_SESSION['owner_schedule_notice']);
+        $notice = $_SESSION['owner_notice'] ?? ($_SESSION['owner_schedule_notice'] ?? null);
+        unset($_SESSION['owner_notice'], $_SESSION['owner_schedule_notice']);
         $nowUtc = gmdate('Y-m-d H:i:s');
     }
 } catch (OwnerError $exception) {
@@ -117,13 +126,17 @@ try {
         table { border-collapse: collapse; width: 100%; text-align: left; }
         th, td { padding: .6rem; border-bottom: 1px solid #e4ede6; vertical-align: top; }
         th { background: #eef5ef; white-space: nowrap; }
-        .status { display: inline-block; padding: .1rem .45rem; border-radius: .3rem; background: #eaf3ec; }
+        .status { display: inline-block; padding: .15rem .5rem; border-radius: .3rem; background: #eaf3ec; color: #155b3b; font-size: .88rem; font-weight: 650; }
+        .status.pending { background: #fff4d6; color: #765400; } .status.confirmed { background: #dff3e6; color: #155b3b; }
+        .status.rejected { background: #fbe5e6; color: #9c3037; } .amount-unknown { color: #65736a; font-style: italic; }
         .pagination { margin-top: .8rem; }
         .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin-block: .7rem; }
         .controls label { display: grid; gap: .2rem; }
         input, select, button { font: inherit; padding: .3rem .5rem; border: 1px solid #a8c1b1; border-radius: .35rem; }
         button { background: #155b3b; color: #fff; cursor: pointer; }
-        .schedule-action { display: flex; flex-wrap: wrap; gap: .4rem; }
+        .schedule-action, .reservation-action { display: flex; flex-wrap: wrap; gap: .4rem; }
+        .reservation-action textarea { min-width: 12rem; min-height: 3.2rem; resize: vertical; }
+        .button-secondary { background: #fff; color: #155b3b; } .button-danger { background: #9c3037; }
         #schedule-feedback { color: #8b2424; }
     </style>
 </head>
@@ -227,21 +240,43 @@ try {
         </section>
         <section>
             <h2>Reservations and history</h2>
+            <form method="get" class="controls">
+                <input type="hidden" name="facility" value="<?= $facilityId ?>">
+                <input type="hidden" name="court" value="<?= ownerEscape((string) ($selectedCourt ?? '')) ?>">
+                <input type="hidden" name="date" value="<?= ownerEscape($date?->format('Y-m-d') ?? '') ?>">
+                <label>Reservation status <select name="reservation_status"><option value="">All statuses</option>
+                    <?php foreach ($reservationStatuses as $status): ?><option value="<?= ownerEscape($status) ?>"<?= $reservationStatus === $status ? ' selected' : '' ?>><?= ownerEscape($status) ?></option><?php endforeach; ?>
+                </select></label>
+                <button type="submit">Filter reservations</button>
+            </form>
             <?php if (!$reservations['rows']): ?><p>No reservations are recorded for this facility.</p><?php else: ?>
             <div class="table-wrap"><table>
-                <thead><tr><th scope="col">Reference</th><th scope="col">Player</th><th scope="col">Court</th><th scope="col">Start (Manila)</th><th scope="col">End (Manila)</th><th scope="col">Reservation</th><th scope="col">Payment</th><th scope="col">Attendance</th><th scope="col">Refund</th></tr></thead>
+                <thead><tr><th scope="col">Reference</th><th scope="col">Player</th><th scope="col">Court</th><th scope="col">Start (Manila)</th><th scope="col">Reservation</th><th scope="col">Agreed amount</th><th scope="col">Payment</th><th scope="col">Attendance</th><th scope="col">Refund</th><th scope="col">Action</th></tr></thead>
                 <tbody><?php foreach ($reservations['rows'] as $booking): ?><tr>
                     <td><?= ownerEscape($booking['booking_reference']) ?></td>
                     <td><?= ownerEscape($booking['player_name']) ?></td>
                     <td><?= ownerEscape($booking['court_name']) ?></td>
                     <td><?= ownerEscape(ownerManilaTime($booking['start_time'])) ?></td>
-                    <td><?= ownerEscape(ownerManilaTime($booking['end_time'])) ?></td>
-                    <td><span class="status"><?= ownerEscape($booking['reservation_status']) ?></span></td>
-                    <td><?= ownerEscape($booking['payment_status'] ?? '—') ?></td>
+                    <td><span class="status <?= strtolower(str_replace(' ', '-', ownerEscape($booking['reservation_status']))) ?>"><?= ownerEscape($booking['reservation_status']) ?></span>
+                        <?php if ($booking['rejection_reason'] !== null): ?><br><small><?= ownerEscape($booking['rejection_reason']) ?></small><?php endif; ?></td>
+                    <td class="<?= $booking['agreed_amount'] === null ? 'amount-unknown' : '' ?>"><?= ownerEscape(ownerAmount($booking['agreed_amount'])) ?></td>
+                    <td><?= ownerEscape($booking['payment_status'] ?? '—') ?><?php if ($booking['payment_status'] === 'Paid'): ?><br><small>₱<?= ownerEscape(number_format((float) $booking['payment_amount'], 2)) ?></small><?php endif; ?></td>
                     <td><?php if ($booking['check_out'] !== null): ?>Checked out · <?= ownerEscape(ownerManilaTime($booking['check_out'])) ?>
                         <?php elseif ($booking['check_in'] !== null): ?>Checked in · <?= ownerEscape(ownerManilaTime($booking['check_in'])) ?>
                         <?php else: ?>—<?php endif; ?></td>
                     <td><?= ownerEscape($booking['refund_status'] ?? '—') ?></td>
+                    <td><?php if ($booking['reservation_status'] === 'Pending'): ?>
+                        <?php $free = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] === 0.0;
+                        $paid = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] > 0.0
+                            && $booking['payment_status'] === 'Paid' && $booking['verified_by'] !== null
+                            && $booking['verified_at'] !== null && (float) $booking['payment_amount'] === (float) $booking['agreed_amount']; ?>
+                        <?php if ($free || $paid): ?><form method="post" action="actions.php" class="reservation-action" data-owner-action data-confirm="Confirm this reservation?">
+                            <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="confirm_reservation"><input type="hidden" name="reservation_id" value="<?= (int) $booking['reservation_id'] ?>"><button class="button-secondary" type="submit">Confirm<?= $free ? ' free' : '' ?></button></form>
+                        <?php elseif ($booking['agreed_amount'] === null): ?><small class="amount-unknown">Amount unavailable</small>
+                        <?php else: ?><small>Payment review required</small><?php endif; ?>
+                        <form method="post" action="actions.php" class="reservation-action" data-owner-action data-confirm="Reject this reservation? This releases the slot.">
+                            <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="reject_reservation"><input type="hidden" name="reservation_id" value="<?= (int) $booking['reservation_id'] ?>"><textarea name="reason" required maxlength="1000" placeholder="Required rejection reason" aria-label="Rejection reason"></textarea><button class="button-danger" type="submit">Reject</button></form>
+                    <?php else: ?>—<?php endif; ?></td>
                 </tr><?php endforeach; ?></tbody>
             </table></div>
             <?php ownerPagination($reservations, $params, 'reservation_page', 'Reservation pages'); ?>
@@ -252,9 +287,10 @@ try {
     <?php if (!$error && $facility): ?>
     <script>
         const feedback = document.querySelector('#schedule-feedback');
-        for (const form of document.querySelectorAll('[data-schedule-action]')) {
+        for (const form of document.querySelectorAll('[data-schedule-action], [data-owner-action]')) {
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();
+                if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
                 const button = form.querySelector('button');
                 button.disabled = true;
                 feedback.hidden = true;
@@ -266,7 +302,7 @@ try {
                     if (!response.ok || !result.success) throw new Error(result.message);
                     window.location.assign(result.redirect);
                 } catch (error) {
-                    feedback.textContent = error instanceof SyntaxError ? 'The schedule request could not be completed.' : error.message;
+                    feedback.textContent = error instanceof SyntaxError ? 'The Owner request could not be completed.' : error.message;
                     feedback.hidden = false;
                     feedback.scrollIntoView({ block: 'nearest' });
                     button.disabled = false;

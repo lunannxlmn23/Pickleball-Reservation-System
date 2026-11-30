@@ -81,7 +81,43 @@ document.addEventListener('DOMContentLoaded', () => {
                 method: 'POST',
                 body: new FormData(form)
             });
+            // const result = await response.json();
+            // await keepLoadingVisible(loadingStartedAt);
+
+            // const result = await response.json();
+
+            // console.log('HTTP STATUS:', response.status);
+            // console.log('SERVER RESPONSE:', result);
+            // console.log('USER ROLE:', result.role);
+            // console.log('REDIRECT:', result.redirect);
+
+            //added
             const result = await response.json();
+
+            console.log('HTTP STATUS:', response.status);
+            console.log('SERVER RESPONSE:', result);
+
+            if (!response.ok || result.success !== true) {
+                await keepLoadingVisible(loadingStartedAt);
+                showAlert(result.message || 'Invalid username or password.', 'error');
+                return;
+            }
+
+            if (
+                typeof result.redirect !== 'string' ||
+                !Object.values({
+                    admin: 'admin/dashboard.php',
+                    player: 'player/dashboard.php',
+                    owner: 'owner/dashboard.php'
+                }).includes(result.redirect)
+            ) {
+                showAlert('Invalid dashboard redirect.', 'error');
+                return;
+            }
+
+
+
+
             await keepLoadingVisible(loadingStartedAt);
 
             if (!result.success) {

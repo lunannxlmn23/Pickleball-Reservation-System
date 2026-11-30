@@ -39,6 +39,21 @@ function ownerRows(mysqli $db, string $sql, array $params): array
     return $db->execute_query($sql, $params)->fetch_all(MYSQLI_ASSOC);
 }
 
+function ownerMoneyCompare(string $left, string $right): ?int
+{
+    if (!preg_match('/\A(\d+)\.(\d{2})\z/', $left, $leftParts)
+        || !preg_match('/\A(\d+)\.(\d{2})\z/', $right, $rightParts)) {
+        return null;
+    }
+    $leftWhole = ltrim($leftParts[1], '0') ?: '0';
+    $rightWhole = ltrim($rightParts[1], '0') ?: '0';
+    if (strlen($leftWhole) !== strlen($rightWhole)) {
+        return strlen($leftWhole) <=> strlen($rightWhole);
+    }
+    $whole = strcmp($leftWhole, $rightWhole);
+    return $whole !== 0 ? ($whole <=> 0) : (strcmp($leftParts[2], $rightParts[2]) <=> 0);
+}
+
 function ownerAccount(mysqli $db, int $ownerId, bool $lock = false): array
 {
     $account = ownerRows($db, "SELECT fullname FROM users WHERE id = ? AND role = 'owner'"
@@ -100,19 +115,97 @@ function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
         's.start_time DESC, s.schedule_id DESC', $params, $page);
 }
 
-function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page): array
+function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page, ?string $status = null): array
 {
-    return ownerPage($db, "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
+    $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
         JOIN reservations r ON r.schedule_id = s.schedule_id
         JOIN users player ON player.id = r.player_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
         LEFT JOIN refunds f ON f.payment_id = p.payment_id
-        WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'",
-        'r.booking_reference, r.reservation_status, player.fullname AS player_name, c.court_name,
-        s.start_time, s.end_time, p.payment_status, t.check_in, t.check_out, f.refund_status',
-        's.start_time DESC, r.reservation_id DESC', [$ownerId, $facilityId], $page);
+        WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'";
+    $params = [$ownerId, $facilityId];
+    if ($status !== null) {
+        $from .= ' AND r.reservation_status = ?';
+        $params[] = $status;
+    }
+    return ownerPage($db, $from,
+        'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount, r.rejection_reason,
+        r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
+        p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
+        t.check_in, t.check_out, f.refund_status', 's.start_time DESC, r.reservation_id DESC', $params, $page);
+}
+
+function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $reservationId,
+    ?string $reason): array
+{
+    $target = ownerRows($db, "SELECT f.facility_id, c.court_id, s.schedule_id
+        FROM reservations r JOIN court_schedules s ON s.schedule_id = r.schedule_id
+        JOIN courts c ON c.court_id = s.court_id JOIN facilities f ON f.facility_id = c.facility_id
+        JOIN facility_owners a ON a.facility_id = f.facility_id
+        WHERE r.reservation_id = ? AND a.owner_id = ? AND a.assignment_status = 'Active'", [$reservationId, $ownerId])[0] ?? null;
+    if ($target === null) {
+        throw new OwnerError('Reservation not available.', 404);
+    }
+
+    // Keep the established lock order aligned with Admin assignment deactivation.
+    $facilityId = (int) $target['facility_id'];
+    $courtId = (int) $target['court_id'];
+    $scheduleId = (int) $target['schedule_id'];
+    $facility = ownerRows($db, 'SELECT facility_id FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
+    $court = ownerRows($db, 'SELECT court_id FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE',
+        [$courtId, $facilityId])[0] ?? null;
+    ownerAccount($db, $ownerId, true);
+    $assignment = ownerRows($db, 'SELECT assignment_status FROM facility_owners WHERE facility_id = ? AND owner_id = ? FOR UPDATE',
+        [$facilityId, $ownerId])[0] ?? null;
+    $schedule = ownerRows($db, 'SELECT schedule_id FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
+        [$scheduleId, $courtId])[0] ?? null;
+    $reservation = ownerRows($db, 'SELECT reservation_id, reservation_status, agreed_amount FROM reservations
+        WHERE reservation_id = ? AND schedule_id = ? FOR UPDATE', [$reservationId, $scheduleId])[0] ?? null;
+    if ($facility === null || $court === null || $schedule === null || $reservation === null
+        || ($assignment['assignment_status'] ?? null) !== 'Active') {
+        throw new OwnerError('Reservation not available.', 404);
+    }
+    if ($reservation['reservation_status'] !== 'Pending') {
+        throw new OwnerError('This reservation has already been reviewed. Reload and try again.', 409);
+    }
+
+    $payments = ownerRows($db, 'SELECT payment_id, amount, payment_status, verified_by, verified_at
+        FROM payments WHERE reservation_id = ? FOR UPDATE', [$reservationId]);
+    if ($payments) {
+        ownerRows($db, 'SELECT refund_id FROM refunds WHERE payment_id = ? FOR UPDATE', [(int) $payments[0]['payment_id']]);
+    }
+
+    if ($action === 'confirm_reservation') {
+        if ($reservation['agreed_amount'] === null) {
+            throw new OwnerError('The booking amount is unavailable for this historical reservation.', 409);
+        }
+        $agreed = (string) $reservation['agreed_amount'];
+        $amountComparison = ownerMoneyCompare($agreed, '0.00');
+        if ($amountComparison === null || $amountComparison < 0) {
+            throw new OwnerError('The booking amount is invalid.', 409);
+        }
+        if ($amountComparison > 0) {
+            $payment = $payments[0] ?? null;
+            if ($payment === null || $payment['payment_status'] !== 'Paid' || $payment['verified_by'] === null
+                || $payment['verified_at'] === null || ownerMoneyCompare((string) $payment['amount'], $agreed) !== 0) {
+                throw new OwnerError('A matching, verified payment is required before confirmation.', 409);
+            }
+        }
+        $db->execute_query("UPDATE reservations SET reservation_status = 'Confirmed' WHERE reservation_id = ?
+            AND reservation_status = 'Pending'", [$reservationId]);
+        $message = 'Reservation confirmed.';
+    } else {
+        if ($reason === null) {
+            throw new OwnerError('A rejection reason is required.', 400);
+        }
+        $db->execute_query("UPDATE reservations SET reservation_status = 'Rejected', rejection_reason = ?,
+            rejected_by = ?, rejected_at = UTC_TIMESTAMP() WHERE reservation_id = ? AND reservation_status = 'Pending'",
+            [$reason, $ownerId, $reservationId]);
+        $message = 'Reservation rejected. Payment and refund records were preserved.';
+    }
+    return ['facility' => $facilityId, 'message' => $message];
 }
 
 function ownerManilaDate(mixed $value, string $format): DateTimeImmutable

@@ -44,10 +44,22 @@ function postString(string $field): string
     $value = $_POST[$field] ?? '';
     return is_string($value) ? $value : '';
 }
+/*function authResponse(int $status, bool $success, string $message, array $extra = []): never
+{
+    http_response_code($status);
+    echo json_encode(['success' => $success, 'message' => $message] + $extra);
+    exit;
+}*/
 
 function authResponse(int $status, bool $success, string $message, array $extra = []): never
 {
     http_response_code($status);
+
+    error_log(
+        'AUTH RESPONSE: requested=' . $status .
+        ', actual=' . http_response_code()
+    );
+
     echo json_encode(['success' => $success, 'message' => $message] + $extra);
     exit;
 }

@@ -6,8 +6,10 @@ runAuthPost(static function (): void {
     $username = trim(postString('username'));
     $password = postString('password');
 
-    if (!preg_match('/\A.{1,100}\z/u', $username) || str_contains($username, "\0") ||
-        $password === '' || strlen($password) > 4096 || str_contains($password, "\0")) {
+    if (
+        !preg_match('/\A.{1,100}\z/u', $username) || str_contains($username, "\0") ||
+        $password === '' || strlen($password) > 4096 || str_contains($password, "\0")
+    ) {
         authResponse(400, false, 'Enter a valid username and password.');
     }
 
@@ -15,10 +17,37 @@ runAuthPost(static function (): void {
     require __DIR__ . '/config.php';
     $conn->set_charset('utf8mb4');
 
-    $stmt = $conn->prepare('SELECT id, fullname, password, role FROM users WHERE username = ? LIMIT 1');
+
+
+
+
+    $stmt = $conn->prepare('SELECT id, username, fullname, password, role
+                            FROM users
+                            WHERE username = ?
+                            LIMIT 1');
     $stmt->bind_param('s', $username);
+
+    //SELECT id, fullname, password, role FROM users WHERE username = ? LIMIT 1
+
+    // $stmt->execute();
+    // $user = $stmt->get_result()->fetch_assoc();
+
     $stmt->execute();
     $user = $stmt->get_result()->fetch_assoc();
+
+
+    //added
+    error_log('AUTH DIAGNOSTIC: ' . json_encode([
+        'database' => $conn->query('SELECT DATABASE()')->fetch_row()[0],
+        'username_entered' => $username,
+        'user_id' => $user['id'] ?? null,
+        'database_username' => $user['username'] ?? null,
+        'database_role' => $user['role'] ?? null
+    ]));
+
+
+
+
 
     if (!$user) {
         authResponse(401, false, 'Invalid username or password');
@@ -35,6 +64,10 @@ runAuthPost(static function (): void {
     }
 
     if (!$validPassword) {
+
+        //added
+        error_log('LOGIN CHECK: password rejected');
+
         authResponse(401, false, 'Invalid username or password');
     }
 
