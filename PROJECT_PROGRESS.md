@@ -2,8 +2,9 @@
 
 **Project:** PickleReserve – Reservation Management System  
 **Course:** IT 307 – Event Driven Programming  
-**Status Date:** November 27, 2026  
+**Status Date:** November 30, 2026
 **Current Branch:** `main`
+**Current HEAD:** `1093db1` (`origin/main`)
 
 ---
 
@@ -28,8 +29,11 @@ The system supports multiple Owners managing multiple facilities.
 | 1 | Authentication and session security | COMPLETE |
 | 2 | Database audit and SQL A migration | COMPLETE |
 | 3 | Admin dashboard and management | COMPLETE – 66/66 tests passed |
-| 4 | Owner dashboard and facility operations | NEXT |
-| 5 | Player dashboard and booking workflow | PENDING |
+| 4.1 | Owner dashboard | COMPLETE – committed in `1bedb50` |
+| 4.2 | Facility schedule management | COMPLETE – committed in `1bedb50` |
+| 4.3 Phase 1 | Owner reservation management | IMPLEMENTED – security validated; see outstanding checks below |
+| 4.4 | Remaining Owner facility operations | NOT STARTED |
+| 5 | Player dashboard and booking workflow | NOT STARTED |
 | 6 | Payment and reservation lifecycle | PENDING |
 | 7 | Full-system integration and security testing | PENDING |
 
@@ -80,16 +84,16 @@ Important: These tests used a separate disposable database and PHP environment. 
 ## 4. Current Git Status
 
 - Branch: `main`
-- Latest commit: `d3e1815`
+- Latest commit: `1093db1`
 - Remote: `origin/main`
 - Working tree: Clean
 - No uncommitted changes.
 
-The Admin implementation is already present in the committed repository. Its latest test results were obtained using disposable copies.
+The Admin implementation is already present in the committed repository. Its latest test results were obtained using disposable copies. The working tree was clean at the latest repository inspection.
 
 ---
 
-## 5. Next Development Task – Step 4
+## 5. Owner Dashboard and Facility Operations – Step 4
 
 ### Owner Dashboard and Facility Operations
 
@@ -115,7 +119,30 @@ Expected features:
 - Use prepared statements and database transactions.
 - Do not allow Owners to manage system-wide users or Admin functions.
 
-**Implementation must begin with an audit. Do not modify files until the audit findings are reviewed.**
+### Step 4.1 – Owner Dashboard
+
+**Status:** Complete and committed in `1bedb50`.
+
+### Step 4.2 – Facility Schedule Management
+
+**Status:** Complete and committed in `1bedb50`.
+
+### Step 4.3 Phase 1 – Reservation Management
+
+**Status:** Implemented in commit `1093db1` and security validated against a disposable MySQL database.
+
+- Migration: `database/migrations/20261130_step4_3_reservation_lifecycle.sql`.
+- Owner implementation: `owner/owner_data.php`, `owner/actions.php`, and `owner/dashboard.php`.
+- Validation report records successful HTTP authorization/CSRF, facility-scope, free and paid confirmation, payment matching, rejection and stale-state, database concurrency using independent connections, rollback, slot-hold uniqueness, PHP syntax, Git diff, and focused UI checks.
+
+Outstanding validation:
+
+- Explicitly verify a valid-CSRF request from an Owner without an active facility assignment.
+- Simultaneous HTTP concurrency has not been tested; concurrency validation used independent database connections.
+- Visually inspect responsive layouts at desktop, tablet, and mobile widths.
+- Reusable full automated regression suites for Steps 4.1 and 4.2 are unavailable.
+
+Step 4.4 and Step 5 have not started. Continue to review each phase before beginning the next; do not begin Step 4.4 or Step 5 without explicit approval.
 
 ---
 
@@ -141,11 +168,16 @@ A possible No-Show must be confirmed by the Owner. The system must not automatic
 
 ## 7. Remaining Work
 
-- [ ] Complete Owner dashboard audit and implementation.
-- [ ] Complete Owner facility and court management.
-- [ ] Complete Owner reservation management.
+- [x] Complete Step 4.1 Owner dashboard.
+- [x] Complete Step 4.2 facility schedule management.
+- [x] Implement and security-validate Step 4.3 Phase 1 reservation management.
+- [ ] Verify valid-CSRF request from an Owner without an active facility assignment.
+- [ ] Test simultaneous HTTP concurrency.
+- [ ] Visually inspect responsive layout at desktop, tablet, and mobile widths.
+- [ ] Develop reusable full regression suites for Steps 4.1 and 4.2, if available.
+- [ ] Begin Step 4.4 Owner operations (not started; explicit approval required).
 - [ ] Complete payment receipt submission and verification.
-- [ ] Implement Player dashboard.
+- [ ] Implement Player dashboard (Step 5 not started; explicit approval required).
 - [ ] Implement facility and court browsing.
 - [ ] Implement date and time selection.
 - [ ] Implement reservation creation and confirmation.
@@ -188,4 +220,4 @@ The original disposable services and live database were left untouched during Ad
 
 ---
 
-**Current Priority: Step 4 – Owner Dashboard and Facility Operations.**
+**Current Status:** Steps 4.1 and 4.2 are complete. Step 4.3 Phase 1 is implemented and security validated, with the outstanding checks listed above. Steps 4.4 and 5 have not started.

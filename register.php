@@ -35,6 +35,7 @@
                 <p class="form-eyebrow">Get started</p>
                 <h2>Create your account</h2>
                 <p class="form-subtext">Join PickleReserve and start booking your court.</p>
+                <p class="form-subtext">New accounts are Player accounts. Owner and Admin access is assigned separately.</p>
 
                 <form id="registerForm" class="login-form" method="post" action="register_process.php" novalidate>
                     <div class="form-group">
@@ -78,7 +79,7 @@
                         </div>
                     </div>
 
-                    <button type="submit" class="btn-login">Create Account</button>
+                    <button type="submit" class="btn-login" id="registerButton">Create Account</button>
                     <p class="form-switch">Already have an account? <a href="login.php">Log in</a></p>
                 </form>
             </div>

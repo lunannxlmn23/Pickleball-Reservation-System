@@ -3,12 +3,13 @@
 require_once __DIR__ . '/auth.php';
 
 runAuthPost(static function (): void {
-    $username = trim(postString('username'));
-    $password = postString('password');
+    // Keep application fields distinct from config.php's DB $username/$password.
+    $loginUsername = trim(postString('username'));
+    $loginPassword = postString('password');
 
     if (
-        !preg_match('/\A.{1,100}\z/u', $username) || str_contains($username, "\0") ||
-        $password === '' || strlen($password) > 4096 || str_contains($password, "\0")
+        !preg_match('/\A.{1,100}\z/u', $loginUsername) || str_contains($loginUsername, "\0") ||
+        $loginPassword === '' || strlen($loginPassword) > 4096 || str_contains($loginPassword, "\0")
     ) {
         authResponse(400, false, 'Enter a valid username and password.');
     }
@@ -25,7 +26,7 @@ runAuthPost(static function (): void {
                             FROM users
                             WHERE username = ?
                             LIMIT 1');
-    $stmt->bind_param('s', $username);
+    $stmt->bind_param('s', $loginUsername);
 
     //SELECT id, fullname, password, role FROM users WHERE username = ? LIMIT 1
 
@@ -36,19 +37,6 @@ runAuthPost(static function (): void {
     $user = $stmt->get_result()->fetch_assoc();
 
 
-    //added
-    error_log('AUTH DIAGNOSTIC: ' . json_encode([
-        'database' => $conn->query('SELECT DATABASE()')->fetch_row()[0],
-        'username_entered' => $username,
-        'user_id' => $user['id'] ?? null,
-        'database_username' => $user['username'] ?? null,
-        'database_role' => $user['role'] ?? null
-    ]));
-
-
-
-
-
     if (!$user) {
         authResponse(401, false, 'Invalid username or password');
     }
@@ -56,18 +44,14 @@ runAuthPost(static function (): void {
     $storedPassword = $user['password'];
     $isLegacy = password_get_info($storedPassword)['algoName'] === 'unknown';
     if (!$isLegacy) {
-        $validPassword = password_verify($password, $storedPassword);
+        $validPassword = password_verify($loginPassword, $storedPassword);
     } else {
         // Preserve the observed legacy format while rejecting hash-like values.
         $looksHashed = preg_match('/^(?:\$|\{)|^[a-f0-9]{32,128}$/i', $storedPassword);
-        $validPassword = $looksHashed === 0 && hash_equals($storedPassword, $password);
+        $validPassword = $looksHashed === 0 && hash_equals($storedPassword, $loginPassword);
     }
 
     if (!$validPassword) {
-
-        //added
-        error_log('LOGIN CHECK: password rejected');
-
         authResponse(401, false, 'Invalid username or password');
     }
 
@@ -78,8 +62,8 @@ runAuthPost(static function (): void {
 
     if ($isLegacy) {
         // Argon2id can hash longer legacy passwords without bcrypt's byte limit.
-        $algorithm = strlen($password) > AUTH_BCRYPT_MAX_BYTES ? PASSWORD_ARGON2ID : AUTH_PASSWORD_ALGORITHM;
-        $replacement = password_hash($password, $algorithm);
+        $algorithm = strlen($loginPassword) > AUTH_BCRYPT_MAX_BYTES ? PASSWORD_ARGON2ID : AUTH_PASSWORD_ALGORITHM;
+        $replacement = password_hash($loginPassword, $algorithm);
         $upgrade = $conn->prepare(
             'UPDATE users SET password = ? WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)'
         );

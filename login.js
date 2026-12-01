@@ -7,22 +7,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const passwordHint = document.getElementById('passwordHint');
     const toggleButton = document.getElementById('togglePassword');
     const eyeIcon = document.getElementById('eyeIcon');
+    const dashboardRoutes = {
+        admin: 'admin/dashboard.php',
+        player: 'player/dashboard.php',
+        owner: 'owner/dashboard.php'
+    };
+    let loginInProgress = false;
 
     const showAlert = (title, icon = 'info') => {
-        Swal.fire({
-            icon,
-            title
-        });
+        if (window.Swal && typeof window.Swal.fire === 'function') {
+            window.Swal.fire({ icon, title });
+        } else {
+            window.alert(title);
+        }
     };
 
     const showValidationLoading = () => {
-        Swal.fire({
+        if (!window.Swal || typeof window.Swal.fire !== 'function') return;
+
+        window.Swal.fire({
             title: 'Validating credentials...',
             text: 'Please wait...',
             allowEscapeKey: false,
             allowOutsideClick: false,
             showConfirmButton: false,
-            didOpen: () => Swal.showLoading()
+            didOpen: () => window.Swal.showLoading()
         });
     };
 
@@ -37,15 +46,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // The CustomEvent detail object is the event data shared with every handler.
     //#2
     function logLoginEvent(event) {
-        console.log(`Handler 1: Login recorded for ${event.detail.username}.`);
+        console.info('Handler 1: Login event recorded.');
     }
 
     function showLoginStatus(event) {
-        console.log(`Handler 2: ${event.detail.username} was authenticated as ${event.detail.role}.`);
+        console.info(`Handler 2: Login completed for the ${event.detail.role} role.`);
     }
 
     function prepareLoginRedirect(event) {
-        console.log(`Handler 3: Dashboard redirect is ready at ${event.detail.completedAt}.`);
+        console.info('Handler 3: Dashboard redirect is ready.');
     }
 
     document.addEventListener('userActionComplete', logLoginEvent);
@@ -54,7 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Anonymous arrow-function handler required for the activity.
     document.addEventListener('userActionComplete', (event) => {
-        console.log(`Lambda handler: Welcome back, ${event.detail.username}!`);
+        console.info('Login event handlers completed.');
     });
 
     // Capturing runs container → button; bubbling runs button → container.
@@ -66,10 +75,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     async function handleLogin() {
+        if (loginInProgress) return;
+
         if (!usernameInput.value.trim() || !passwordInput.value) {
             showAlert('Please enter all fields', 'error');
             return;
         }
+
+        loginInProgress = true;
+        loginButton.disabled = true;
 
         // SweetAlert opens before the request and remains visible long enough to be seen.
         showValidationLoading();
@@ -81,21 +95,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 method: 'POST',
                 body: new FormData(form)
             });
-            // const result = await response.json();
-            // await keepLoadingVisible(loadingStartedAt);
-
-            // const result = await response.json();
-
-            // console.log('HTTP STATUS:', response.status);
-            // console.log('SERVER RESPONSE:', result);
-            // console.log('USER ROLE:', result.role);
-            // console.log('REDIRECT:', result.redirect);
-
-            //added
-            const result = await response.json();
-
-            console.log('HTTP STATUS:', response.status);
-            console.log('SERVER RESPONSE:', result);
+            let result;
+            try {
+                result = await response.json();
+            } catch {
+                throw new Error('The server returned an unexpected response. Please try again.');
+            }
 
             if (!response.ok || result.success !== true) {
                 await keepLoadingVisible(loadingStartedAt);
@@ -103,27 +108,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (
-                typeof result.redirect !== 'string' ||
-                !Object.values({
-                    admin: 'admin/dashboard.php',
-                    player: 'player/dashboard.php',
-                    owner: 'owner/dashboard.php'
-                }).includes(result.redirect)
-            ) {
+            if (typeof result.role !== 'string' || dashboardRoutes[result.role] !== result.redirect) {
                 showAlert('Invalid dashboard redirect.', 'error');
                 return;
             }
 
-
-
-
             await keepLoadingVisible(loadingStartedAt);
-
-            if (!result.success) {
-                showAlert(result.message, 'error');
-                return;
-            }
             //#1 event dispatch: triggers all handlers listening for the "userActionComplete" event.
 
             document.dispatchEvent(new CustomEvent('userActionComplete', {
@@ -141,9 +131,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.location.href = result.redirect;
             }, 1500);
         } catch (error) {
-            console.error('Login error:', error);
             await keepLoadingVisible(loadingStartedAt);
-            showAlert('Unable to contact the server. Please try again.', 'error');
+            showAlert(error instanceof Error ? error.message : 'Unable to contact the server. Please try again.', 'error');
+        } finally {
+            loginInProgress = false;
+            loginButton.disabled = false;
         }
     }
 
