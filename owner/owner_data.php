@@ -131,9 +131,11 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         $params[] = $status;
     }
     return ownerPage($db, $from,
-        'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount, r.rejection_reason,
+        'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
+        r.deposit_amount_snapshot, r.hold_expires_at, r.rejection_reason,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
+        p.receipt_path, p.submitted_at,
         t.check_in, t.check_out, f.refund_status', 's.start_time DESC, r.reservation_id DESC', $params, $page);
 }
 
@@ -161,17 +163,23 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
         [$facilityId, $ownerId])[0] ?? null;
     $schedule = ownerRows($db, 'SELECT schedule_id FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
         [$scheduleId, $courtId])[0] ?? null;
-    $reservation = ownerRows($db, 'SELECT reservation_id, reservation_status, agreed_amount FROM reservations
+    $reservation = ownerRows($db, 'SELECT reservation_id, reservation_status, agreed_amount,
+        hold_expires_at, deposit_amount_snapshot FROM reservations
         WHERE reservation_id = ? AND schedule_id = ? FOR UPDATE', [$reservationId, $scheduleId])[0] ?? null;
     if ($facility === null || $court === null || $schedule === null || $reservation === null
         || ($assignment['assignment_status'] ?? null) !== 'Active') {
         throw new OwnerError('Reservation not available.', 404);
     }
-    if ($reservation['reservation_status'] !== 'Pending') {
+    if (!in_array($reservation['reservation_status'], ['Pending', 'Held'], true)) {
         throw new OwnerError('This reservation has already been reviewed. Reload and try again.', 409);
     }
+    if ($reservation['reservation_status'] === 'Held'
+        && ($reservation['hold_expires_at'] === null || $reservation['hold_expires_at'] <= gmdate('Y-m-d H:i:s'))) {
+        throw new OwnerError('This unpaid hold has expired.', 409);
+    }
 
-    $payments = ownerRows($db, 'SELECT payment_id, amount, payment_status, verified_by, verified_at
+    $payments = ownerRows($db, 'SELECT payment_id, amount, payment_status, verified_by, verified_at,
+        receipt_path, submitted_at
         FROM payments WHERE reservation_id = ? FOR UPDATE', [$reservationId]);
     if ($payments) {
         ownerRows($db, 'SELECT refund_id FROM refunds WHERE payment_id = ? FOR UPDATE', [(int) $payments[0]['payment_id']]);
@@ -188,20 +196,33 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
         }
         if ($amountComparison > 0) {
             $payment = $payments[0] ?? null;
-            if ($payment === null || $payment['payment_status'] !== 'Paid' || $payment['verified_by'] === null
-                || $payment['verified_at'] === null || ownerMoneyCompare((string) $payment['amount'], $agreed) !== 0) {
-                throw new OwnerError('A matching, verified payment is required before confirmation.', 409);
+            $manualReceipt = $payment !== null && $payment['payment_status'] === 'Pending Verification'
+                && $payment['receipt_path'] !== null && $payment['submitted_at'] !== null
+                && $reservation['deposit_amount_snapshot'] !== null
+                && ownerMoneyCompare((string) $payment['amount'], (string) $reservation['deposit_amount_snapshot']) === 0;
+            $previouslyVerified = $payment !== null && $payment['payment_status'] === 'Paid'
+                && $payment['verified_by'] !== null && $payment['verified_at'] !== null
+                && ownerMoneyCompare((string) $payment['amount'], $agreed) === 0;
+            if (!$manualReceipt && !$previouslyVerified) {
+                throw new OwnerError('A matching payment receipt must be reviewed before confirmation.', 409);
+            }
+            if ($manualReceipt) {
+                $db->execute_query("UPDATE payments SET payment_status = 'Paid', verified_by = ?,
+                    verified_at = UTC_TIMESTAMP(), verification_notes = 'Manually verified by the assigned Owner'
+                    WHERE payment_id = ? AND payment_status = 'Pending Verification'",
+                    [$ownerId, (int) $payment['payment_id']]);
             }
         }
-        $db->execute_query("UPDATE reservations SET reservation_status = 'Confirmed' WHERE reservation_id = ?
-            AND reservation_status = 'Pending'", [$reservationId]);
-        $message = 'Reservation confirmed.';
+        $db->execute_query("UPDATE reservations SET reservation_status = 'Confirmed', hold_expires_at = NULL
+            WHERE reservation_id = ? AND reservation_status IN ('Pending', 'Held')", [$reservationId]);
+        $message = 'Payment reviewed and reservation confirmed.';
     } else {
         if ($reason === null) {
             throw new OwnerError('A rejection reason is required.', 400);
         }
         $db->execute_query("UPDATE reservations SET reservation_status = 'Rejected', rejection_reason = ?,
-            rejected_by = ?, rejected_at = UTC_TIMESTAMP() WHERE reservation_id = ? AND reservation_status = 'Pending'",
+            rejected_by = ?, rejected_at = UTC_TIMESTAMP(), hold_expires_at = NULL
+            WHERE reservation_id = ? AND reservation_status IN ('Pending', 'Held')",
             [$reason, $ownerId, $reservationId]);
         $message = 'Reservation rejected. Payment and refund records were preserved.';
     }

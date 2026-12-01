@@ -2,9 +2,9 @@
 
 **Project:** PickleReserve – Reservation Management System  
 **Course:** IT 307 – Event Driven Programming  
-**Status Date:** November 30, 2026
+**Status Date:** December 1, 2026
 **Current Branch:** `main`
-**Current HEAD:** `1093db1` (`origin/main`)
+**Baseline HEAD:** `4fee213` (`origin/main`); requested integration changes are uncommitted.
 
 ---
 
@@ -32,9 +32,11 @@ The system supports multiple Owners managing multiple facilities.
 | 4.1 | Owner dashboard | COMPLETE – committed in `1bedb50` |
 | 4.2 | Facility schedule management | COMPLETE – committed in `1bedb50` |
 | 4.3 Phase 1 | Owner reservation management | IMPLEMENTED – security validated; see outstanding checks below |
-| 4.4 | Remaining Owner facility operations | NOT STARTED |
-| 5 | Player dashboard and booking workflow | NOT STARTED |
-| 6 | Payment and reservation lifecycle | PENDING |
+| 4.4 | Owner application and protected verification documents | IMPLEMENTED IN CODE – migration pending |
+| 4.5 | Owner facility, court, pricing, and opening-hours management | NOT STARTED |
+| 5.1 | Player facility search, availability, and temporary holds | IMPLEMENTED IN CODE – migration pending |
+| 5.2 | Player deposit receipt submission and manual Owner confirmation | IMPLEMENTED IN CODE – migration and private storage configuration pending |
+| 6 | Payment gateway, refunds, disputes, and settlement | PARTIAL – existing manual payment workflow retained; no gateway or ledger |
 | 7 | Full-system integration and security testing | PENDING |
 
 ---
@@ -86,8 +88,7 @@ Important: These tests used a separate disposable database and PHP environment. 
 - Branch: `main`
 - Latest commit: `1093db1`
 - Remote: `origin/main`
-- Working tree: Clean
-- No uncommitted changes.
+- Working tree: Changes from the December 1 integration are uncommitted.
 
 The Admin implementation is already present in the committed repository. Its latest test results were obtained using disposable copies. The working tree was clean at the latest repository inspection.
 
@@ -142,7 +143,21 @@ Outstanding validation:
 - Visually inspect responsive layouts at desktop, tablet, and mobile widths.
 - Reusable full automated regression suites for Steps 4.1 and 4.2 are unavailable.
 
-Step 4.4 and Step 5 have not started. Continue to review each phase before beginning the next; do not begin Step 4.4 or Step 5 without explicit approval.
+The December 1 master prompt explicitly authorizes continuing into Owner onboarding and Player booking. Work below preserves the earlier completed steps; new code is not production-ready until the listed migrations and environment setup are reviewed.
+
+### December 1 Integration – Owner Onboarding and Player Booking
+
+**Status:** Implemented in code; database migrations have not been run.
+
+- Added the system audit and unresolved business-decision notes in `SYSTEM_AUDIT.md` and `IMPLEMENTATION_NOTES.md`.
+- Added Owner application details and required private business/facility document uploads with a protected Admin download route. Existing Admin approve/reject logic continues to promote only approved Players.
+- Added Player discovery/history with schema-aware reads. New holds, receipt submission, and Owner-scoped receipt review are implemented but remain disabled until all required booking columns/settings are reconciled.
+- Added Admin controls for hold length and proposed deposit/cancellation defaults. Admin mutations now create audit records.
+- Added an idempotent CLI hold-expiry task. Hosting must schedule it explicitly; booking requests also release an expired hold while holding the schedule row lock.
+- Retained initial Admin facility listing approval, authorization evidence, Owner assignment model, manual GCash/bank transfer, and Owner payment verification.
+- The live schema changed during this session from 12 to 13 tables without a migration command being issued. It contains only part of the expected new schema. Do not apply the listed migration files as-is; first establish the DDL change history and prepare a reconciled migration.
+- Private uploads are disabled until `PICKLERESERVE_PRIVATE_STORAGE` points to a restricted directory outside the document root.
+- The disposable MySQL/PHP test ports recorded below are unavailable. Only schema metadata was read; no application row write or migration command was issued in this session. The unexpected partial schema change is documented in `IMPLEMENTATION_NOTES.md`.
 
 ---
 
@@ -175,16 +190,19 @@ A possible No-Show must be confirmed by the Owner. The system must not automatic
 - [ ] Test simultaneous HTTP concurrency.
 - [ ] Visually inspect responsive layout at desktop, tablet, and mobile widths.
 - [ ] Develop reusable full regression suites for Steps 4.1 and 4.2, if available.
-- [ ] Begin Step 4.4 Owner operations (not started; explicit approval required).
+- [x] Add Owner application submission, rejection resubmission, private documents, and Admin review/download UI (code only; migration pending).
+- [ ] Create/edit facilities and courts, configure Owner deposit rates and opening hours, and manage closures.
 - [ ] Complete payment receipt submission and verification.
-- [ ] Implement Player dashboard (Step 5 not started; explicit approval required).
-- [ ] Implement facility and court browsing.
-- [ ] Implement date and time selection.
-- [ ] Implement reservation creation and confirmation.
+- [x] Implement Player dashboard, location/name search, date selection, live schedule browsing, and transactional slot holds (code only; migration pending).
+- [x] Implement payment receipt submission and Owner manual verification (code only; migration and private storage configuration pending).
+- [ ] Implement automatic payment gateway adapter/webhooks and refunds; no gateway is configured.
+- [ ] Implement cancellation, review, check-in, no-show, disputes, append-only financial ledger, and payouts.
+- [ ] Implement notifications, reports, review moderation, and the remaining Admin settings.
 - [ ] Implement No-Show and attendance workflows.
-- [ ] Implement cancellation, rescheduling, and refund workflows.
 - [ ] Complete end-to-end testing for all roles.
 - [ ] Perform security and authorization testing.
+- [ ] Review and apply all three pending migrations in a disposable database; the documented disposable database ports are currently unavailable.
+- [ ] Set `PICKLERESERVE_PRIVATE_STORAGE` outside the web root and schedule `cron/expire_holds.php` on the hosting provider.
 
 ---
 
@@ -205,7 +223,15 @@ The original disposable services and live database were left untouched during Ad
 
 ---
 
-## 9. Development Rules
+## 9. December 1 Verification
+
+- PHP syntax check passed for all 26 PHP files.
+- `tests/booking_rules.php` checks integer-cent arithmetic, deposit bounds/rounding, decimal comparisons, Manila date parsing, and rejection of a path-traversal storage key.
+- Read-only Player availability/history queries executed successfully against the current database metadata; the booking readiness check correctly reports unavailable. No account rows were read for this check.
+- Full database integration, simultaneous HTTP booking attempts, hold-expiry tests, private upload/download tests, and responsive visual checks were not run. The disposable database ports are unavailable, and the live schema is in a partial state; do not use it for writes or tests.
+- Private storage also needs `PICKLERESERVE_PRIVATE_STORAGE` configured outside the public web root before uploads can be exercised.
+
+## 10. Development Rules
 
 1. Preserve working features unless a change is necessary.
 2. Inspect existing files before implementing new functionality.
@@ -220,4 +246,4 @@ The original disposable services and live database were left untouched during Ad
 
 ---
 
-**Current Status:** Steps 4.1 and 4.2 are complete. Step 4.3 Phase 1 is implemented and security validated, with the outstanding checks listed above. Steps 4.4 and 5 have not started.
+**Current Status:** Steps 4.1 and 4.2 remain complete. Step 4.3 Phase 1 remains implemented but its migration compatibility is affected by the unexpected partial schema state. Owner onboarding and Player booking code are added but must not be used until the schema is reconciled, private storage is configured, and disposable integration tests pass.

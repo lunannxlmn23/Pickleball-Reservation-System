@@ -171,8 +171,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const hidden = passwordInput.type === 'password';
         passwordInput.type = hidden ? 'text' : 'password';
         eyeIcon.innerHTML = hidden
-            ? '<path d="M3 3L21 21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><path d="M10.6 5.2C11.05 5.1 11.51 5 12 5c7 0 10.5 7 10.5 7-0.6 1.2-1.6 2.7-3 4.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><path d="M6.3 6.8C3.7 8.5 1.5 12 1.5 12s3.5 7 10.5 7c1.5 0 2.8-.3 4-.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />'
-            : '<path d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.6" />';
+            ? '<path d="M3 3L21 21" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" /><path d="M10.6 5.2C11.05 5.1 11.51 5 12 5c7 0 10.5 7 10.5 7-0.6 1.2-1.6 2.7-3 4.1" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" /><path d="M6.3 6.8C3.7 8.5 1.5 12 1.5 12s3.5 7 10.5 7c1.5 0 2.8-.3 4-.8" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />'
+            : '<path d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" /><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.75" />';
         toggleButton.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
         toggleButton.setAttribute('aria-pressed', String(hidden));
     });

@@ -85,6 +85,45 @@ function adminMetrics(mysqli $db): array
         (SELECT COUNT(*) FROM courts) AS courts")[0];
 }
 
+function adminSettings(mysqli $db): array
+{
+    return array_column(adminRows($db, 'SELECT setting_key, setting_value FROM platform_settings'), 'setting_value', 'setting_key');
+}
+
+function adminSaveSettings(mysqli $db, int $adminId): string
+{
+    $values = [
+        'slot_hold_minutes' => filter_var(postString('slot_hold_minutes'), FILTER_VALIDATE_INT),
+        'deposit_min_percent' => filter_var(postString('deposit_min_percent'), FILTER_VALIDATE_INT),
+        'deposit_max_percent' => filter_var(postString('deposit_max_percent'), FILTER_VALIDATE_INT),
+        'default_deposit_percent' => filter_var(postString('default_deposit_percent'), FILTER_VALIDATE_INT),
+        'cancellation_window_hours' => filter_var(postString('cancellation_window_hours'), FILTER_VALIDATE_INT),
+    ];
+    if ($values['slot_hold_minutes'] === false || $values['slot_hold_minutes'] < 1 || $values['slot_hold_minutes'] > 60
+        || $values['deposit_min_percent'] === false || $values['deposit_min_percent'] < 20 || $values['deposit_min_percent'] > 100
+        || $values['deposit_max_percent'] === false || $values['deposit_max_percent'] < 20 || $values['deposit_max_percent'] > 100
+        || $values['deposit_min_percent'] > $values['deposit_max_percent']
+        || $values['default_deposit_percent'] === false
+        || $values['default_deposit_percent'] < $values['deposit_min_percent']
+        || $values['default_deposit_percent'] > $values['deposit_max_percent']
+        || $values['cancellation_window_hours'] === false
+        || $values['cancellation_window_hours'] < 0 || $values['cancellation_window_hours'] > 720) {
+        throw new AdminError('Check the deposit range, default deposit, hold time, and cancellation window.', 400);
+    }
+    foreach ($values as $key => $value) {
+        $db->execute_query('UPDATE platform_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?',
+            [(string) $value, $adminId, $key]);
+    }
+    return 'Platform settings saved.';
+}
+
+function adminAudit(mysqli $db, int $adminId, string $action, string $targetType, ?int $targetId, array $details = []): void
+{
+    $json = $details ? json_encode($details, JSON_THROW_ON_ERROR) : null;
+    $db->execute_query('INSERT INTO audit_logs (actor_id, action_name, target_type, target_id, details)
+        VALUES (?, ?, ?, ?, ?)', [$adminId, $action, $targetType, $targetId, $json]);
+}
+
 function adminUsers(mysqli $db, string $search): array
 {
     $pattern = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
@@ -96,6 +135,9 @@ function adminApplications(mysqli $db): array
 {
     return adminPage($db, 'FROM owner_applications a JOIN users u ON u.id = a.user_id LEFT JOIN users reviewer ON reviewer.id = a.reviewed_by',
         'a.application_id, a.application_status, a.application_date, a.reviewed_at, a.rejection_reason,
+         a.business_name, a.business_type, a.business_address, a.contact_number,
+         (SELECT GROUP_CONCAT(d.document_id ORDER BY d.document_type SEPARATOR ',')
+            FROM owner_application_documents d WHERE d.application_id = a.application_id) AS document_ids,
          u.fullname, u.username, reviewer.fullname AS reviewer', "a.application_status <> 'pending', a.application_id DESC", [], 'applications');
 }
 
@@ -194,7 +236,8 @@ function adminEditProfile(mysqli $db, int $id): string
 
 function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve): string
 {
-    $application = adminRows($db, 'SELECT user_id, application_status FROM owner_applications WHERE application_id = ? FOR UPDATE', [$id])[0] ?? null;
+    $application = adminRows($db, 'SELECT user_id, application_status, business_name, business_type,
+        business_address, contact_number FROM owner_applications WHERE application_id = ? FOR UPDATE', [$id])[0] ?? null;
     if (!$application) {
         throw new AdminError('Application not found.', 404);
     }
@@ -203,6 +246,13 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
     }
     $userId = (int) $application['user_id'];
     if ($approve) {
+        $documentTypes = array_column(adminRows($db, 'SELECT DISTINCT document_type
+            FROM owner_application_documents WHERE application_id = ? FOR UPDATE', [$id]), 'document_type');
+        if (!$application['business_name'] || !$application['business_type'] || !$application['business_address']
+            || !$application['contact_number'] || !in_array('business', $documentTypes, true)
+            || !in_array('facility', $documentTypes, true)) {
+            throw new AdminError('Complete business details and both protected documents are required before approval.', 409);
+        }
         $role = adminRows($db, 'SELECT role FROM users WHERE id = ? FOR UPDATE', [$userId])[0]['role'] ?? null;
         if ($userId === $adminId || $role !== 'player') {
             throw new AdminError('Only an eligible Player can be promoted through an application.', 409);

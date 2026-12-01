@@ -11,8 +11,21 @@ runAuthPost(static function (): void {
             if (empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], postString('csrf_token'))) {
                 throw new AdminError('Invalid request token. Reload the dashboard and try again.', 403);
             }
-            $id = adminId($_POST['id'] ?? null);
-            $message = match (postString('action')) {
+            $action = postString('action');
+            $fields = match ($action) {
+                'edit_profile' => ['id', 'fullname', 'username', 'email'],
+                'approve_application', 'approve_listing', 'reject_listing', 'reject_permission' => ['id'],
+                'reject_application' => ['id', 'reason'],
+                'assign_owner' => ['id', 'owner_id'],
+                'deactivate_assignment' => ['id', 'facility_id'],
+                'save_platform_settings' => ['slot_hold_minutes', 'deposit_min_percent', 'deposit_max_percent', 'default_deposit_percent', 'cancellation_window_hours'],
+                default => throw new AdminError('This Admin action is unavailable.', 400),
+            };
+            if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields])) {
+                throw new AdminError('Unexpected Admin request fields.', 400);
+            }
+            $id = $action === 'save_platform_settings' ? null : adminId($_POST['id'] ?? null);
+            $message = match ($action) {
                 'edit_profile' => adminEditProfile($db, $id),
                 'approve_application' => adminReviewApplication($db, $adminId, $id, true),
                 'reject_application' => adminReviewApplication($db, $adminId, $id, false),
@@ -21,8 +34,18 @@ runAuthPost(static function (): void {
                 'reject_permission' => adminRejectPermission($db, $adminId, $id),
                 'assign_owner' => adminAssignOwner($db, $id, adminId($_POST['owner_id'] ?? null)),
                 'deactivate_assignment' => adminDeactivateAssignment($db, adminId($_POST['facility_id'] ?? null), $id),
-                default => throw new AdminError('This Admin action is unavailable.', 400),
+                'save_platform_settings' => adminSaveSettings($db, $adminId),
             };
+            $targetType = match ($action) {
+                'approve_application', 'reject_application' => 'owner_application',
+                'approve_listing', 'reject_listing' => 'facility_listing',
+                'reject_permission' => 'court_permission',
+                'assign_owner', 'deactivate_assignment' => 'facility_owner_assignment',
+                'edit_profile' => 'user',
+                default => 'platform_settings',
+            };
+            $auditDetails = $action === 'save_platform_settings' ? adminSettings($db) : [];
+            adminAudit($db, $adminId, $action, $targetType, $id, $auditDetails);
             $db->commit();
         } catch (Throwable $error) {
             $db->rollback();

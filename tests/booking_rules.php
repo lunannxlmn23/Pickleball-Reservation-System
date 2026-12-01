@@ -1,0 +1,48 @@
+<?php
+
+require_once __DIR__ . '/../player/player_data.php';
+require_once __DIR__ . '/../owner/owner_data.php';
+require_once __DIR__ . '/../private_storage.php';
+
+function check(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+check(playerAmountCents('65.00') === 6500, 'Rate converts to integer cents.');
+check(playerAmountCents('0.00') === 0, 'Zero-rate court remains supported.');
+check(playerDepositCents(6500, 20) === 1300, '20 percent deposit is calculated exactly.');
+check(playerDepositCents(6500, 100) === 6500, '100 percent deposit is calculated exactly.');
+check(playerDepositCents(1, 50) === 1, 'Half-cent deposit rounds half up.');
+check(playerFormatMoneyCents(1300) === '13.00', 'Integer cents format as a decimal amount.');
+check(ownerMoneyCompare('150.00', '20.00') === 1, 'Decimal money comparison handles different whole lengths.');
+check(ownerMoneyCompare('20.00', '20.00') === 0, 'Decimal money comparison detects equality.');
+check(ownerMoneyCompare('19.99', '20.00') === -1, 'Decimal money comparison handles cents.');
+check(ownerMoneyCompare('20', '20.00') === null, 'Decimal money comparison rejects malformed values.');
+check(playerManilaDate('2026-12-01')->getTimezone()->getName() === 'Asia/Manila', 'Player dates use Manila time.');
+
+foreach (['65', '65.0', '65.000', '-1.00', '100000000.00'] as $invalid) {
+    try {
+        playerAmountCents($invalid);
+        throw new RuntimeException('Invalid amount was accepted: ' . $invalid);
+    } catch (PlayerError) {
+    }
+}
+
+foreach ([19, 101] as $invalidPercent) {
+    try {
+        playerDepositCents(6500, $invalidPercent);
+        throw new RuntimeException('Invalid deposit percent was accepted: ' . $invalidPercent);
+    } catch (PlayerError) {
+    }
+}
+
+try {
+    privateStoredFile('../config.php');
+    throw new RuntimeException('A path traversal storage key was accepted.');
+} catch (PrivateStorageError) {
+}
+
+echo "Booking money and deposit checks passed.\n";

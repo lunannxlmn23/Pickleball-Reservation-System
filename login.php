@@ -1,14 +1,12 @@
+<?php require_once __DIR__ . '/assets/icons.php'; ?>
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>PickleReserve | Court Reservation System</title>
-
+    <title>PickleReserve | Sign In</title>
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 </head>
 
 <body>
@@ -17,30 +15,26 @@
 
         <!-- LEFT — BRAND PANEL -->
         <section class="brand-panel">
-            <div class="brand-content">
-
-                <div class="brand-mark">
-                    <div class="icon-badge">
-                        <i class="fa-solid fa-table-tennis-paddle-ball" aria-hidden="true"></i>
-                        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <!-- Paddle face (filled, flush handle — reads clearly at small size) -->
-                            <rect x="6" y="2.5" width="10.5" height="13" rx="5.25" fill="#ffffff" />
-                            <rect x="9.6" y="14.5" width="3.3" height="7" rx="1.65" fill="#ffffff" />
-                            <!-- Ball -->
-                            <circle cx="18.5" cy="18.5" r="3" fill="#D6E35F" />
-                        </svg>
-                    </div>
+            <div class="brand-top">
+                <a class="brand-mark" href="landing_page.php">
+                    <?= pr_brand_mark('dark') ?>
                     <span>PickleReserve</span>
-                </div>
+                </a>
+            </div>
 
+            <div class="brand-content">
                 <h1>PickleReserve</h1>
                 <p class="tagline">Play. Reserve. Enjoy.</p>
-
                 <p class="brand-footnote">
-                    Your easy place to plan a game, reserve a court, and get back to playing.
+                    Your simple place to find an open court, hold a one-hour session, and get back to playing.
                 </p>
-
             </div>
+
+            <ul class="brand-highlights">
+                <li><?= pr_icon('clock') ?><span>Live one-hour schedules in Manila time</span></li>
+                <li><?= pr_icon('shield-check') ?><span>Admin-verified facilities and courts</span></li>
+                <li><?= pr_icon('calendar') ?><span>Clear reservation &amp; receipt tracking</span></li>
+            </ul>
         </section>
 
         <!-- RIGHT — LOGIN FORM -->
@@ -48,9 +42,14 @@
             <!-- Container used to demonstrate event capturing and bubbling. -->
             <div class="login-form-wrap" id="loginContainer">
 
+                <a class="back-home" href="landing_page.php">
+                    <?= pr_icon('arrow-left') ?>
+                    <span>Back to home</span>
+                </a>
+
                 <p class="form-eyebrow">Welcome back</p>
                 <h2>Sign in to PickleReserve</h2>
-                <p class="form-subtext">Access your court reservations and schedules.</p>
+                <p class="form-subtext">Access your court reservations, schedules, or management dashboard.</p>
 
                 <form id="loginForm" class="login-form" method="post" action="login_process.php" novalidate>
 
@@ -89,8 +88,8 @@
                                 <svg id="eyeIcon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                     <path
                                         d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12Z"
-                                        stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                                    <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.6" />
+                                        stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                                    <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.75" />
                                 </svg>
                             </button>
                         </div>

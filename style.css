@@ -1,203 +1,257 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
 :root {
-    --bg: #edf3ec;
-    --card: #fffef9;
+    --forest: #143D2B;
+    --forest-deep: #0E2C1F;
+    --primary: #1E6044;
+    --primary-hover: #164B34;
+    --accent-light: #EAF4EE;
+    --lime: #C7E84B;
 
-    --primary: #2f7a4d;
-    --primary-dark: #163c2c;
-    --primary-hover: #24633e;
-    --panel-dark: #173c2c;
+    --canvas: #F5F7F5;
+    --card: #FFFFFF;
+    --input-bg: #F9FBFA;
+    --border: #D4DFD7;
+    --border-subtle: #E4EBE6;
 
-    --accent-light: #e7f3ea;
-    --accent-line: rgba(255, 255, 255, 0.14);
+    --text: #141F1A;
+    --text-secondary: #46544D;
+    --muted: #68776F;
+    --muted-on-dark: #B6CBC0;
 
-    --ball: #d6e35f;
+    --error: #9B282D;
+    --error-bg: #FDECEC;
 
-    --border: #d7e1d6;
-
-    --text: #1f2d23;
-    --muted: #65736c;
-    --muted-on-dark: #a9c2b3;
-
-    --error: #c0392b;
-    --error-bg: #fdecea;
-
-    --heading-font: 'Outfit', sans-serif;
-    --body-font: 'Inter', sans-serif;
+    --heading-font: 'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif;
+    --body-font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* ==============================
-   RESET
-============================== */
-
-* {
+*, *::before, *::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
 }
 
 html, body {
-    height: 100%;
+    min-height: 100%;
+    -webkit-font-smoothing: antialiased;
 }
 
 body {
     font-family: var(--body-font);
     color: var(--text);
-    background: linear-gradient(135deg, #edf3ec 0%, #f7f4eb 100%);
+    background: var(--canvas);
+    font-size: 14.5px;
+    line-height: 1.5;
 }
 
-/* ==============================
-   PAGE — SPLIT SCREEN
-============================== */
+.pr-icon {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    display: inline-block;
+}
 
+.pr-brand-mark {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+}
+
+.pr-brand-mark svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Split Screen Layout */
 .page {
     min-height: 100vh;
     display: grid;
-    grid-template-columns: 45% 55%;
-    padding: 20px;
-    gap: 20px;
+    grid-template-columns: minmax(340px, 44%) minmax(0, 56%);
+    padding: 16px;
+    gap: 16px;
 }
 
-/* ==============================
-   LEFT — BRAND PANEL
-============================== */
-
+/* Left Brand Panel */
 .brand-panel {
     position: relative;
     overflow: hidden;
-
-    background: linear-gradient(148deg, #0d291c 0%, #174a34 52%, #2f7a4d 140%);
-    color: #ffffff;
-
+    background: var(--forest);
+    color: #FFFFFF;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-
-    padding: clamp(40px, 6vw, 76px);
-    border-radius: 28px;
-    box-shadow: 0 18px 45px rgba(20, 55, 38, 0.15);
+    justify-content: space-between;
+    padding: clamp(32px, 5vw, 56px);
+    border-radius: 16px;
 }
 
+/* Subtle minimalist court lines watermark */
 .brand-panel::before {
     content: "";
     position: absolute;
-    inset: 0;
+    right: -60px;
+    bottom: -60px;
+    width: 340px;
+    height: 240px;
+    border: 1.5px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
     background:
-        linear-gradient(145deg, rgba(255, 255, 255, 0.1), transparent 43%),
-        linear-gradient(320deg, rgba(214, 227, 95, 0.1), transparent 36%);
+        linear-gradient(to right, transparent 49.5%, rgba(255, 255, 255, 0.08) 49.5%, rgba(255, 255, 255, 0.08) 50.5%, transparent 50.5%),
+        linear-gradient(to right, transparent 27%, rgba(255, 255, 255, 0.06) 27%, rgba(255, 255, 255, 0.06) 27.6%, transparent 27.6%),
+        linear-gradient(to right, transparent 72.4%, rgba(255, 255, 255, 0.06) 72.4%, rgba(255, 255, 255, 0.06) 73%, transparent 73%);
     pointer-events: none;
 }
 
-.brand-content {
+.brand-top,
+.brand-content,
+.brand-highlights {
     position: relative;
     z-index: 1;
-    max-width: 390px;
 }
 
 .brand-mark {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: clamp(52px, 10vh, 110px);
+    color: #FFFFFF;
+    text-decoration: none;
 }
 
-.brand-mark .icon-badge {
-    width: 38px;
-    height: 38px;
-    border-radius: 13px 10px 14px 9px;
-    background: rgba(255, 255, 255, 0.12);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.brand-mark .icon-badge svg {
-    display: none;
-}
-
-.brand-mark .icon-badge i {
-    color: #ffffff;
-    font-size: 20px;
-}
-
-.brand-mark span {
+.brand-mark span:last-child {
     font-family: var(--heading-font);
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.4px;
-    color: var(--muted-on-dark);
-    text-transform: uppercase;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+
+.brand-content {
+    max-width: 390px;
+    margin-block: auto;
+    padding-block: 44px;
 }
 
 .brand-panel h1 {
     font-family: var(--heading-font);
-    font-size: clamp(42px, 4.4vw, 58px);
-    font-weight: 700;
-    line-height: 1.05;
-    letter-spacing: -1.4px;
-    margin-bottom: 14px;
+    font-size: clamp(34px, 3.6vw, 46px);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    margin-bottom: 12px;
 }
 
 .brand-panel .tagline {
-    font-size: 17px;
-    font-weight: 500;
-    color: var(--ball);
-    margin-bottom: 34px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--lime);
+    margin-bottom: 18px;
 }
 
 .brand-panel .brand-footnote {
-    max-width: 300px;
+    max-width: 340px;
     font-size: 14px;
-    line-height: 1.7;
+    line-height: 1.65;
     color: var(--muted-on-dark);
-    border-top: 1px solid var(--accent-line);
-    padding-top: 20px;
 }
 
-/* ==============================
-   RIGHT — LOGIN PANEL
-============================== */
+.brand-highlights {
+    list-style: none;
+    display: grid;
+    gap: 10px;
+    padding-top: 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    max-width: 360px;
+}
 
-.login-panel {
+.brand-highlights li {
     display: flex;
     align-items: center;
+    gap: 10px;
+    color: #D7E6DF;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.brand-highlights .pr-icon {
+    color: var(--lime);
+}
+
+/* Right Form Panel */
+.login-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     justify-content: center;
-    padding: clamp(32px, 6vw, 80px);
-    border-radius: 28px;
-    background: rgba(255, 254, 249, 0.88);
-    box-shadow: 0 18px 45px rgba(52, 70, 52, 0.08);
+    padding: clamp(28px, 5vw, 56px);
+    border-radius: 16px;
+    background: var(--card);
+    border: 1px solid var(--border-subtle);
 }
 
 .login-form-wrap {
     width: 100%;
-    max-width: 420px;
+    max-width: 410px;
+}
+
+.back-home {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 24px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.back-home:hover {
+    color: var(--forest);
 }
 
 .form-eyebrow {
     font-family: var(--heading-font);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 1px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
     text-transform: uppercase;
     color: var(--primary);
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 
 .login-form-wrap h2 {
     font-family: var(--heading-font);
-    font-size: 34px;
-    font-weight: 700;
-    color: var(--primary-dark);
-    letter-spacing: -0.8px;
-    margin-bottom: 10px;
+    font-size: clamp(24px, 2.4vw, 30px);
+    font-weight: 800;
+    color: var(--text);
+    letter-spacing: -0.025em;
+    margin-bottom: 8px;
 }
 
 .login-form-wrap .form-subtext {
-    font-size: 14.5px;
+    font-size: 14px;
     color: var(--muted);
-    line-height: 1.5;
-    margin-bottom: 34px;
+    line-height: 1.55;
+    margin-bottom: 24px;
+}
+
+.role-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    margin-bottom: 20px;
+    border-radius: 8px;
+    background: var(--accent-light);
+    color: var(--forest);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.role-note .pr-icon {
+    margin-top: 2px;
+    color: var(--primary);
 }
 
 .login-form {
@@ -205,59 +259,58 @@ body {
 }
 
 .form-group {
-    margin-bottom: 18px;
+    margin-bottom: 15px;
 }
 
 .form-group label {
     display: block;
-    margin-bottom: 7px;
+    margin-bottom: 6px;
     font-size: 13px;
     font-weight: 600;
-    color: var(--primary-dark);
+    color: var(--text-secondary);
 }
 
 .form-group input {
     width: 100%;
-    height: 48px;
-    padding: 0 14px;
+    height: 44px;
+    padding: 0 13px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 8px;
     outline: none;
-    background: #f7faf5;
+    background: var(--input-bg);
     font-family: var(--body-font);
-    font-size: 14.5px;
+    font-size: 14px;
     color: var(--text);
     transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .form-group input::placeholder {
-    color: #a3afa8;
+    color: #97A59D;
 }
 
 .form-group input:hover {
-    border-color: #b8cbbd;
+    border-color: #AEC0B4;
 }
 
 .form-group input:focus {
     border-color: var(--primary);
-    background: #ffffff;
-    box-shadow: 0 0 0 4px rgba(47, 122, 77, 0.11);
+    background: #FFFFFF;
+    box-shadow: 0 0 0 3px rgba(30, 96, 68, 0.14);
 }
 
-/* Password */
-
+/* Password Field */
 .password-field {
     position: relative;
 }
 
 .password-field input {
-    padding-right: 46px;
+    padding-right: 44px;
 }
 
 .toggle-password {
     position: absolute;
     top: 50%;
-    right: 10px;
+    right: 6px;
     transform: translateY(-50%);
     width: 32px;
     height: 32px;
@@ -266,7 +319,7 @@ body {
     justify-content: center;
     padding: 0;
     border: none;
-    border-radius: 9px;
+    border-radius: 6px;
     background: transparent;
     color: var(--muted);
     cursor: pointer;
@@ -274,13 +327,13 @@ body {
 }
 
 .toggle-password:hover {
-    color: var(--primary-dark);
+    color: var(--forest);
     background: var(--accent-light);
 }
 
 .toggle-password svg {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
 }
 
 .toggle-password:focus-visible {
@@ -288,43 +341,44 @@ body {
     outline-offset: 2px;
 }
 
-/* Button */
-
+/* Primary Submit Button */
 .btn-login {
     width: 100%;
-    height: 50px;
-    margin-top: 8px;
+    height: 46px;
+    margin-top: 6px;
     border: none;
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--primary);
-    color: #ffffff;
+    color: #FFFFFF;
     font-family: var(--body-font);
-    font-size: 15.5px;
+    font-size: 14.5px;
     font-weight: 600;
-    letter-spacing: 0.1px;
     cursor: pointer;
-    box-shadow: 0 7px 14px rgba(47, 122, 77, 0.17);
-    transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+    transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
-.btn-login:hover {
+.btn-login:hover:not(:disabled) {
     background: var(--primary-hover);
-    box-shadow: 0 9px 18px rgba(47, 122, 77, 0.23);
-    transform: translateY(-1px);
 }
 
-.btn-login:active {
+.btn-login:active:not(:disabled) {
     transform: translateY(1px);
 }
 
-.btn-login:focus-visible {
-    outline: 2px solid var(--primary-dark);
-    outline-offset: 3px;
+.btn-login:disabled {
+    opacity: 0.65;
+    cursor: wait;
 }
+
+.btn-login:focus-visible {
+    outline: 2px solid var(--forest);
+    outline-offset: 2px;
+}
+
 .form-switch {
     margin-top: 18px;
     text-align: center;
-    font-size: 13px;
+    font-size: 13.5px;
     color: var(--muted);
 }
 
@@ -338,38 +392,28 @@ body {
 .form-switch a:focus-visible {
     text-decoration: underline;
 }
-/* Login event messages */
 
 .password-hint {
-    min-height: 20px;
-    margin: 14px 0 0;
-    font-size: 13px;
+    min-height: 18px;
+    margin-top: 10px;
+    font-size: 12.5px;
     line-height: 1.45;
     color: var(--muted);
 }
 
-.password-hint {
-    margin-top: 8px;
-}
-
-/* Error message */
-
 .message {
-    margin-top: 18px;
-    padding: 10px 12px;
-    border: 1px solid rgba(192, 57, 43, 0.18);
+    margin-top: 16px;
+    padding: 11px 14px;
+    border: 1px solid #F2C8CA;
     border-radius: 8px;
     background: var(--error-bg);
     color: var(--error);
     text-align: center;
     font-size: 13px;
-    line-height: 1.4;
+    line-height: 1.45;
 }
 
-/* ==============================
-   RESPONSIVE
-============================== */
-
+/* Responsive */
 @media (max-width: 900px) {
     .page {
         grid-template-columns: 1fr;
@@ -378,49 +422,32 @@ body {
     }
 
     .brand-panel {
-        padding: 40px 28px 34px;
-        min-height: auto;
+        padding: 28px 24px;
     }
 
     .brand-content {
         max-width: 100%;
+        padding-block: 24px 16px;
     }
 
-    .brand-panel h1 {
-        font-size: 32px;
-    }
-
-    .brand-panel .tagline {
-        font-size: 15px;
-        margin-bottom: 24px;
-    }
-
-    .brand-panel .brand-footnote {
-        max-width: 390px;
+    .brand-highlights {
+        display: none;
     }
 
     .login-panel {
-        padding: 40px 24px 48px;
+        padding: 32px 20px 36px;
     }
 }
 
 @media (max-width: 480px) {
-    .brand-mark {
-        margin-bottom: 28px;
-    }
-
     .brand-panel h1 {
-        font-size: 27px;
+        font-size: 28px;
     }
 
     .login-form-wrap h2 {
-        font-size: 25px;
+        font-size: 23px;
     }
 }
-
-/* ==============================
-   ACCESSIBILITY
-============================== */
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
