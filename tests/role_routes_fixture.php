@@ -1,0 +1,158 @@
+<?php
+
+// Runs in a temporary copy of the application with php -n and without mysqli.
+if (PHP_SAPI !== 'cli' || extension_loaded('mysqli')) {
+    exit(1);
+}
+
+const MYSQLI_REPORT_ERROR = 1;
+const MYSQLI_REPORT_STRICT = 2;
+const MYSQLI_ASSOC = 1;
+
+if (!function_exists('mysqli_report')) {
+    function mysqli_report(int $mode): void {}
+}
+
+class FixtureRows
+{
+    public function __construct(private array $rows) {}
+    public function fetch_all(int $mode): array { return $this->rows; }
+    public function fetch_assoc(): ?array { return array_shift($this->rows); }
+}
+
+class mysqli
+{
+    public int $affected_rows = 0;
+    public int $insert_id = 1;
+    public static array $writes = [];
+    public static string $transaction = '';
+    private int $checkpoint;
+
+    public function set_charset(string $charset): void {}
+    public function begin_transaction(): void { $this->checkpoint = count(self::$writes); }
+    public function commit(): void { self::$transaction = 'committed'; }
+    public function rollback(): void
+    {
+        self::$transaction = 'rolled back';
+        self::$writes = array_slice(self::$writes, 0, $this->checkpoint);
+    }
+
+    public function query(string $sql): FixtureRows { return $this->execute_query($sql); }
+
+    public function execute_query(string $sql, array $args = []): FixtureRows
+    {
+        global $fixture;
+        $sql = preg_replace('/\s+/', ' ', trim($sql));
+        $rows = [];
+        if (str_contains($sql, 'FROM users WHERE id = ?')) {
+            $role = $fixture['db_role'] ?? $fixture['role'];
+            if ((!str_contains($sql, "role = 'owner'") || $role === 'owner')
+                && (!str_contains($sql, "role = 'player'") || $role === 'player')) {
+                $rows = [['role' => $role, 'id' => $args[0], 'fullname' => 'Synthetic User']];
+            }
+        } elseif (str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
+            if (isset($fixture['application'])) {
+                $rows = [['application_status' => $fixture['application'], 'application_id' => 1,
+                    'rejection_reason' => 'Synthetic reason', 'business_type' => 'individual',
+                    'application_date' => '2026-01-01']];
+            }
+        } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.facility_type')) {
+            $this->assertScope($sql, $args, 0);
+            $rows = [['facility_id' => 11, 'facility_name' => 'Owner A Facility', 'facility_type' => 'Public',
+                'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic']];
+        } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
+            $this->assertScope($sql, $args, 0);
+            $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00']];
+        } elseif (str_starts_with($sql, 'SELECT f.facility_id, c.court_id, s.schedule_id')) {
+            $this->assertScope($sql, $args, 1);
+            if ($args[0] === 14) {
+                $rows = [['facility_id' => 11, 'court_id' => 12, 'schedule_id' => 13]];
+            }
+        } elseif (str_starts_with($sql, 'SELECT p.receipt_path FROM payments p')) {
+            $this->assertScope($sql, $args, 1);
+        } elseif (str_starts_with($sql, 'SELECT c.court_id, c.facility_id FROM courts c')) {
+            $this->assertScope($sql, $args, 0);
+        } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE')) {
+            $rows = [['facility_id' => 11]];
+        } elseif (str_starts_with($sql, 'SELECT court_id FROM courts WHERE')) {
+            $rows = [['court_id' => 12]];
+        } elseif (str_starts_with($sql, 'SELECT assignment_status FROM facility_owners')) {
+            $rows = [['assignment_status' => $fixture['assignment'] ?? 'Active']];
+        } elseif (str_starts_with($sql, 'SELECT schedule_id, start_time FROM court_schedules')) {
+            $rows = [['schedule_id' => 13, 'start_time' => $fixture['start'] ?? '2099-01-01 00:00:00']];
+        } elseif (str_starts_with($sql, 'SELECT reservation_id, reservation_status, agreed_amount')) {
+            $rows = [['reservation_id' => 14, 'reservation_status' => $fixture['status'],
+                'hold_expires_at' => $fixture['expires'] ?? null]];
+        } elseif (str_contains($sql, 'COUNT(*) AS total FROM facility_owners')) {
+            $this->assertScope($sql, $args, 0);
+            $rows = [['total' => 0]];
+        } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
+            $this->assertScope($sql, $args, 0);
+        } elseif (str_contains($sql, 'AS active_reservations')) {
+            $rows = [array_fill_keys(['reservations', 'active_reservations', 'users', 'active_courts', 'courts'], 0)];
+        } elseif (str_contains($sql, 'information_schema.COLUMNS') && ($fixture['booking_ready'] ?? false)) {
+            foreach (['reservations' => ['reservation_status', 'agreed_amount', 'hold_expires_at', 'hourly_rate_snapshot',
+                'deposit_percent_snapshot', 'deposit_amount_snapshot', 'cancellation_policy_snapshot', 'active_schedule_id'],
+                'platform_settings' => ['setting_key', 'setting_value']] as $table => $columns) {
+                foreach ($columns as $column) {
+                    $rows[] = ['TABLE_NAME' => $table, 'COLUMN_NAME' => $column, 'COLUMN_TYPE' => "enum('Held')"];
+                }
+            }
+        } elseif (preg_match('/^(INSERT|UPDATE) /', $sql)) {
+            if (($fixture['cutoff_reached'] ?? false) && str_starts_with($sql, 'UPDATE reservations')) {
+                $this->affected_rows = 0;
+                return new FixtureRows([]);
+            }
+            if (($fixture['audit_fails'] ?? false) && str_starts_with($sql, 'INSERT INTO audit_logs')) {
+                throw new RuntimeException('Synthetic audit error');
+            }
+            self::$writes[] = [$sql, $args];
+            $this->affected_rows = 1;
+        } elseif (!str_starts_with($sql, 'SET SESSION time_zone')
+            && !str_contains($sql, 'information_schema.COLUMNS')
+            && !str_contains($sql, 'FROM platform_settings')
+            && !str_contains($sql, 'FROM facilities f JOIN barangays b')
+            && !str_contains($sql, 'FROM court_schedules s JOIN courts')
+            && !str_contains($sql, 'WHERE r.player_id')
+            && !str_contains($sql, 'FROM owner_application_documents WHERE application_id')) {
+            throw new LogicException('Unrecognized fixture query: ' . $sql);
+        }
+        return new FixtureRows($rows);
+    }
+
+    private function assertScope(string $sql, array $args, int $ownerParam): void
+    {
+        if (!str_contains($sql, 'a.owner_id = ?') || !str_contains($sql, "a.assignment_status = 'Active'")
+            || $args[$ownerParam] !== 1) {
+            throw new LogicException('Missing active Owner A scope');
+        }
+    }
+}
+
+class mysqli_sql_exception extends RuntimeException {}
+
+$fixture = json_decode($argv[2], true, 512, JSON_THROW_ON_ERROR);
+$entry = $argv[1];
+$_SERVER['SCRIPT_FILENAME'] = $entry;
+$_SERVER['REQUEST_METHOD'] = $fixture['method'] ?? 'GET';
+$_SERVER['HTTP_ACCEPT'] = 'application/json';
+$_GET = $fixture['query'] ?? [];
+$_POST = $fixture['post'] ?? [];
+$_FILES = $fixture['files'] ?? [];
+require_once dirname($entry, 2) . '/auth.php';
+startAuthSession();
+if (isset($fixture['role'])) {
+    $_SESSION = ['user_id' => 1, 'role' => $fixture['role'], 'csrf_token' => 'fixture-token'];
+}
+
+ob_start();
+register_shutdown_function(static function (): void {
+    $body = ob_get_clean();
+    echo json_encode([
+        'status' => http_response_code() ?: 200,
+        'body' => $body,
+        'writes' => mysqli::$writes,
+        'transaction' => mysqli::$transaction,
+    ], JSON_THROW_ON_ERROR);
+});
+require $entry;
