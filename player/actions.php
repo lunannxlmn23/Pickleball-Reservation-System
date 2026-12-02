@@ -29,8 +29,10 @@ function playerCreateHold(mysqli $db, int $player, int $scheduleId): array
     $depositColumn = playerHasColumn($schema, 'courts', 'deposit_percent') ? 'deposit_percent' : 'NULL';
     $court = $db->execute_query("SELECT hourly_rate, $depositColumn AS deposit_percent, court_status FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE",
         [$courtId, $facilityId])->fetch_assoc();
-    $schedule = $db->execute_query("SELECT start_time, end_time, schedule_status FROM court_schedules
-        WHERE schedule_id = ? AND court_id = ? FOR UPDATE", [$scheduleId, $courtId])->fetch_assoc();
+    $calendar = playerCalendarCondition($schema);
+    $schedule = $db->execute_query("SELECT s.start_time, s.end_time, s.schedule_status FROM court_schedules s
+        JOIN courts c ON c.court_id = s.court_id
+        WHERE s.schedule_id = ? AND s.court_id = ? AND ($calendar) FOR UPDATE OF s", [$scheduleId, $courtId])->fetch_assoc();
     $assignment = $db->execute_query("SELECT facility_owner_id FROM facility_owners
         WHERE facility_id = ? AND assignment_status = 'Active' LIMIT 1 FOR UPDATE", [$facilityId])->fetch_assoc();
     if (($facility['listing_status'] ?? null) !== 'Active' || ($court['court_status'] ?? null) !== 'Active'
@@ -53,6 +55,7 @@ function playerCreateHold(mysqli $db, int $player, int $scheduleId): array
         }
         $db->execute_query("UPDATE reservations SET reservation_status = 'Expired'
             WHERE reservation_id = ? AND reservation_status = 'Held'", [(int) $active['reservation_id']]);
+        playerReservationAudit($db, null, 'expire_hold', (int) $active['reservation_id'], 'Held', 'Expired');
     }
 
     $rules = playerRules($db, $schema);
@@ -74,7 +77,9 @@ function playerCreateHold(mysqli $db, int $player, int $scheduleId): array
          hourly_rate_snapshot, deposit_percent_snapshot, deposit_amount_snapshot, cancellation_policy_snapshot)
         VALUES (?, ?, ?, 'Held', ?, ?, ?, ?, ?, ?)",
         [$reference, $scheduleId, $player, $rate, $expires, $rate, $depositPercent, $deposit, $terms]);
-    return ['reservation_id' => (int) $db->insert_id, 'booking_reference' => $reference,
+    $reservationId = (int) $db->insert_id;
+    playerReservationAudit($db, $player, 'create_hold', $reservationId, null, 'Held');
+    return ['reservation_id' => $reservationId, 'booking_reference' => $reference,
         'hold_minutes' => $rules['slot_hold_minutes']];
 }
 
@@ -118,6 +123,7 @@ function playerSubmitReceipt(mysqli $db, int $player, int $reservationId, string
     }
     $db->execute_query("UPDATE reservations SET reservation_status = 'Pending', hold_expires_at = NULL
         WHERE reservation_id = ? AND reservation_status = 'Held'", [$reservationId]);
+    playerReservationAudit($db, $player, 'submit_receipt', $reservationId, 'Held', 'Pending');
     return ['storage_key' => $storageKey, 'old_storage_key' => $oldStorageKey];
 }
 

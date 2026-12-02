@@ -67,7 +67,7 @@ function playerSchemaCapabilities(mysqli $db): array
     $rows = $db->query("SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
-            AND TABLE_NAME IN ('reservations', 'courts', 'platform_settings')")->fetch_all(MYSQLI_ASSOC);
+            AND TABLE_NAME IN ('reservations', 'courts', 'court_schedules', 'platform_settings')")->fetch_all(MYSQLI_ASSOC);
     $columns = [];
     foreach ($rows as $row) {
         $columns[$row['TABLE_NAME']][$row['COLUMN_NAME']] = $row['COLUMN_TYPE'];
@@ -85,6 +85,14 @@ function playerSchemaCapabilities(mysqli $db): array
 function playerHasColumn(array $schema, string $table, string $column): bool
 {
     return isset($schema['columns'][$table][$column]);
+}
+
+function playerReservationAudit(mysqli $db, ?int $actor, string $action, int $reservationId, ?string $previous, string $status): void
+{
+    $db->execute_query("INSERT INTO audit_logs (actor_id, action_name, target_type, target_id, details, created_at)
+        VALUES (?, ?, 'reservation', ?, ?, UTC_TIMESTAMP())", [$actor, $action, $reservationId, json_encode([
+            'previous_status' => $previous, 'status' => $status, 'source' => $actor === null ? 'system' : 'player',
+        ], JSON_THROW_ON_ERROR)]);
 }
 
 function playerRules(mysqli $db, ?array $schema = null): array
@@ -115,11 +123,33 @@ function playerRules(mysqli $db, ?array $schema = null): array
     return $rules;
 }
 
+function playerCalendarCondition(array $schema): string
+{
+    if (!playerHasColumn($schema, 'court_schedules', 'calendar_closed')
+        || !playerHasColumn($schema, 'courts', 'weekly_hours_configured')) {
+        return '1 = 1';
+    }
+    // Philippine time is UTC+08:00. Use an offset so MySQL needs no time-zone tables.
+    $local = "CONVERT_TZ(s.start_time, '+00:00', '+08:00')";
+    $minute = "(HOUR($local) * 60 + MINUTE($local))";
+    $wholeHour = "MOD($minute, 60) = 0 AND SECOND($local) = 0";
+    return "CASE
+        WHEN EXISTS (SELECT 1 FROM court_date_hours d WHERE d.court_id = c.court_id AND d.local_date = DATE($local))
+        THEN EXISTS (SELECT 1 FROM court_date_hours d WHERE d.court_id = c.court_id AND d.local_date = DATE($local)
+            AND d.opens_minute <= $minute AND d.closes_minute >= $minute + 60 AND $wholeHour)
+        WHEN c.weekly_hours_configured = 1
+        THEN EXISTS (SELECT 1 FROM court_weekly_hours w WHERE w.court_id = c.court_id AND w.weekday = WEEKDAY($local) + 1
+            AND w.opens_minute <= $minute AND w.closes_minute >= $minute + 60 AND $wholeHour)
+        ELSE s.calendar_closed = 0
+        END";
+}
+
 function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day, array $schema): array
 {
     $start = $day->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     $end = $day->modify('+1 day')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     $depositColumn = playerHasColumn($schema, 'courts', 'deposit_percent') ? 'c.deposit_percent' : 'NULL';
+    $calendar = playerCalendarCondition($schema);
     if (playerHasColumn($schema, 'reservations', 'active_schedule_id')) {
         $activeReservations = "r.active_schedule_id = s.schedule_id
             AND (r.reservation_status <> 'Held' OR r.hold_expires_at IS NULL OR r.hold_expires_at > UTC_TIMESTAMP())";
@@ -138,6 +168,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
         JOIN courts c ON c.facility_id = f.facility_id AND c.court_status = 'Active'
         JOIN court_schedules s ON s.court_id = c.court_id AND s.schedule_status = 'Available'
         WHERE f.listing_status = 'Active'
+            AND ($calendar)
             AND EXISTS (SELECT 1 FROM facility_owners a WHERE a.facility_id = f.facility_id AND a.assignment_status = 'Active')
             AND s.start_time >= ? AND s.start_time < ?
             AND s.start_time > UTC_TIMESTAMP()

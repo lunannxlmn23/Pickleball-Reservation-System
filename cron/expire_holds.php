@@ -22,13 +22,16 @@ do {
             $db->execute_query("UPDATE reservations SET reservation_status = 'Expired'
                 WHERE reservation_id = ? AND reservation_status = 'Held'
                     AND hold_expires_at <= UTC_TIMESTAMP()", [(int) $hold['reservation_id']]);
+            if ($db->affected_rows === 1) {
+                playerReservationAudit($db, null, 'expire_hold', (int) $hold['reservation_id'], 'Held', 'Expired');
+                ++$expired;
+            }
         }
         $db->commit();
     } catch (Throwable $error) {
         $db->rollback();
         throw $error;
     }
-    $expired += count($holds);
 } while (count($holds) === 100);
 
 echo 'Expired ' . $expired . " unpaid reservation hold(s).\n";

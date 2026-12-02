@@ -1,6 +1,7 @@
 <?php
 
-require_once __DIR__ . '/owner_data.php';
+require_once __DIR__ . '/schedule_calendar.php';
+require_once __DIR__ . '/owner_controls.php';
 requireRouteRole('owner', __FILE__);
 require_once __DIR__ . '/../assets/dashboard_layout.php';
 
@@ -63,7 +64,7 @@ $error = null;
 $facility = null;
 $notice = null;
 $account = null;
-$view = dashboardView('owner', $_GET['view'] ?? null);
+$view = ($_GET['view'] ?? null) === 'refunds_due' ? 'refunds_due' : dashboardView('owner', $_GET['view'] ?? null);
 if ($view === null) {
     http_response_code(404);
     echo 'Page not found.';
@@ -109,14 +110,25 @@ try {
         if ($selectedCourt !== null && !isset($courts[$selectedCourt])) {
             throw new OwnerError('Court not available.', 404);
         }
-        $activeCourts = array_filter($courts, static fn (array $court): bool => $court['court_status'] === 'Active');
+        $grace = (int) $facility['no_show_grace_minutes'];
         $canManage = $facility['listing_status'] === 'Active';
-        if (in_array($view, ['dashboard', 'schedules'], true)) {
+        if ($view === 'schedules') {
             $schedules = ownerSchedules($db, $ownerId, $facilityId, $schedulePage, $selectedCourt, $date);
+            $calendarCourt = $selectedCourt ?? array_key_first($courts);
+            if ($calendarCourt !== null) {
+                $today = (new DateTimeImmutable('today', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
+                $calendar = ownerCalendarSettings($db, $ownerId, $calendarCourt, $today);
+            }
         }
-        if (in_array($view, ['dashboard', 'reservations'], true)) {
+        if ($view === 'reservations') {
             $reservations = ownerReservations($db, $ownerId, $facilityId, $reservationPage,
                 $reservationStatus === '' ? null : $reservationStatus);
+        }
+        if (in_array($view, ['dashboard', 'earnings'], true)) {
+            $metrics = ownerDashboardMetrics($db, $ownerId, $facilityId, $grace);
+        }
+        if ($view === 'refunds_due') {
+            $refunds = ownerRefundsDue($db, $ownerId, $facilityId, $reservationPage);
         }
         $params = ['view' => $view, 'facility' => $facilityId, 'court' => $selectedCourt,
             'date' => $date?->format('Y-m-d'), 'reservation_status' => $reservationStatus];
@@ -297,7 +309,7 @@ try {
     <div class="pr-wrap">
         <div class="pr-page-head">
             <div>
-                <h1 class="pr-page-title"><?= ownerEscape(DASHBOARD_MENUS['owner'][$view][0]) ?></h1>
+                <h1 class="pr-page-title"><?= ownerEscape(DASHBOARD_MENUS['owner'][$view][0] ?? 'Refunds due') ?></h1>
                 <p class="pr-page-subtitle">Manage assigned facilities, one-hour court schedules, and booking verifications.</p>
             </div>
         </div>
@@ -346,30 +358,28 @@ try {
                 </article>
 
                 <article class="summary-card">
-                    <div class="summary-label">
-                        <span>Active Courts</span>
-                        <?= pr_icon('court') ?>
-                    </div>
-                    <p class="summary-value pr-mono"><?= count($activeCourts) ?></p>
-                    <p class="summary-sub">Out of <?= count($courts) ?> total recorded</p>
+                    <div class="summary-label">Today's bookings <?= pr_icon('calendar') ?></div>
+                    <p class="summary-value pr-mono"><?= (int) $metrics['today_count'] ?></p>
                 </article>
 
                 <article class="summary-card">
-                    <div class="summary-label">
-                        <span>Schedules</span>
-                        <?= pr_icon('clock') ?>
-                    </div>
-                    <p class="summary-value pr-mono"><?= (int) $schedules['total'] ?></p>
-                    <p class="summary-sub">Matching current filter</p>
+                    <div class="summary-label">Upcoming <?= pr_icon('clock') ?></div>
+                    <p class="summary-value pr-mono"><?= (int) $metrics['upcoming'] ?></p>
                 </article>
 
                 <article class="summary-card">
-                    <div class="summary-label">
-                        <span>Reservations</span>
-                        <?= pr_icon('calendar') ?>
-                    </div>
-                    <p class="summary-value pr-mono"><?= (int) $reservations['total'] ?></p>
-                    <p class="summary-sub"><?= $reservationStatus !== '' ? 'Status: ' . ownerEscape($reservationStatus) : 'All statuses' ?></p>
+                    <div class="summary-label">Needs action <?= pr_icon('alert-circle') ?></div>
+                    <p class="summary-value pr-mono"><?= (int) $metrics['receipts_due'] + (int) $metrics['results_due'] ?></p>
+                    <p class="summary-sub"><?= (int) $metrics['receipts_due'] ?> receipts to verify · <?= (int) $metrics['results_due'] ?> results to mark</p>
+                </article>
+                <article class="summary-card">
+                    <div class="summary-label">Earnings recorded this month <?= pr_icon('chart') ?></div>
+                    <p class="summary-value pr-mono"><?= ownerEscape(ownerAmount((string) $metrics['recorded'])) ?></p>
+                    <p class="summary-sub">Verified payments recorded</p>
+                </article>
+                <article class="summary-card">
+                    <div class="summary-label">Average rating</div>
+                    <p class="summary-value pr-mono">—</p>
                 </article>
             </section>
 
@@ -390,6 +400,7 @@ try {
                     </h2>
                     <span class="pr-small pr-mono"><?= count($courts) ?> <?= count($courts) === 1 ? 'court' : 'courts' ?></span>
                 </div>
+                <div class="pr-card-body"><?php ownerCourtForm($facilityId); ?></div>
                 <?php if (!$courts): ?>
                     <div class="pr-empty">
                         <p>No courts are recorded for this facility.</p>
@@ -402,6 +413,7 @@ try {
                                     <th scope="col">Court</th>
                                     <th scope="col">Hourly rate</th>
                                     <th scope="col">Status</th>
+                                    <th scope="col">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -410,6 +422,10 @@ try {
                                         <td><strong><?= ownerEscape($court['court_name']) ?></strong></td>
                                         <td class="pr-mono">₱<?= ownerEscape(number_format((float) $court['hourly_rate'], 2)) ?></td>
                                         <td><span class="pr-badge <?= ownerBadgeClass((string) $court['court_status']) ?>"><?= ownerEscape($court['court_status']) ?></span></td>
+                                        <td><details class="pr-details">
+                                            <summary class="pr-btn pr-btn--secondary pr-btn--sm">Edit court</summary>
+                                            <div class="pr-details-panel"><?php ownerCourtForm($facilityId, $court); ?></div>
+                                        </details></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
@@ -419,6 +435,10 @@ try {
             </section>
 
             <?php elseif ($view === 'schedules'): ?>
+            <?php if ($calendarCourt !== null): ?>
+                <p>Editing hours for <strong><?= ownerEscape($courts[$calendarCourt]['court_name']) ?></strong>. Use the court filter to switch courts.</p>
+                <?php ownerCalendarForms($calendarCourt, $calendar); ?>
+            <?php endif; ?>
             <section class="pr-card">
                 <div class="pr-card-head">
                     <h2 class="pr-card-title">
@@ -451,28 +471,7 @@ try {
                         </button>
                     </form>
 
-                    <?php if ($canManage && $activeCourts): ?>
-                        <form method="post" action="actions.php" class="toolbar-row toolbar-row--create" data-schedule-action>
-                            <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token']) ?>">
-                            <input type="hidden" name="action" value="create_schedule">
-                            <label class="pr-field">
-                                <span>Add schedule for court</span>
-                                <select class="pr-select" name="court_id" required>
-                                    <?php foreach ($activeCourts as $courtId => $court): ?>
-                                        <option value="<?= (int) $courtId ?>"<?= $selectedCourt === (int) $courtId ? ' selected' : '' ?>><?= ownerEscape($court['court_name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
-                            <label class="pr-field">
-                                <span>Start time (Manila)</span>
-                                <input class="pr-input" type="datetime-local" name="start" required>
-                            </label>
-                            <button class="pr-btn pr-btn--primary" type="submit">
-                                <?= pr_icon('plus', 'pr-icon pr-icon--sm') ?>
-                                <span>Create one-hour schedule</span>
-                            </button>
-                        </form>
-                    <?php elseif (!$canManage): ?>
+                    <?php if (!$canManage): ?>
                         <div class="pr-notice pr-notice--warn" style="margin-bottom:0;">
                             <?= pr_icon('info') ?>
                             <span>Schedule changes require an active facility listing.</span>
@@ -499,7 +498,7 @@ try {
                             </thead>
                             <tbody>
                                 <?php foreach ($schedules['rows'] as $slot): ?>
-                                    <?php $slotLabel = $slot['held'] ? 'Reserved' : $slot['schedule_status']; ?>
+                                    <?php $slotLabel = $slot['held'] ? 'Reserved' : ($slot['calendar_closed'] ? 'Closed by calendar' : $slot['schedule_status']); ?>
                                     <tr>
                                         <td><strong><?= ownerEscape($slot['court_name']) ?></strong></td>
                                         <td class="pr-mono"><?= ownerEscape(ownerManilaTime($slot['start_time'])) ?></td>
@@ -517,7 +516,7 @@ try {
                                             <?php endif; ?>
                                         </td>
                                         <td>
-                                            <?php if ($canManage && !$slot['has_reservations'] && $slot['start_time'] > $nowUtc
+                                            <?php if ($canManage && !$slot['calendar_closed'] && !$slot['has_reservations'] && $slot['start_time'] > $nowUtc
                                                 && ($slot['schedule_status'] === 'Available' || $slot['court_status'] === 'Active')): ?>
                                                 <form method="post" action="actions.php" class="schedule-inline" data-schedule-action>
                                                     <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token']) ?>">
@@ -557,6 +556,7 @@ try {
                         <?= pr_icon('calendar') ?>
                         <span>Reservations &amp; history</span>
                     </h2>
+                    <a class="pr-btn pr-btn--secondary pr-btn--sm" href="?view=refunds_due&amp;facility=<?= $facilityId ?>">Refunds due</a>
                     <form method="get" class="toolbar-row" style="gap:8px;">
                         <input type="hidden" name="view" value="<?= ownerEscape($view) ?>">
                         <input type="hidden" name="facility" value="<?= $facilityId ?>">
@@ -617,8 +617,12 @@ try {
                                         <td class="pr-mono <?= $booking['agreed_amount'] === null ? 'amount-unknown' : '' ?>"><?= ownerEscape(ownerAmount($booking['agreed_amount'])) ?></td>
                                         <td>
                                             <div><?= ownerEscape($booking['payment_status'] ?? '—') ?></div>
-                                            <?php if (in_array($booking['payment_status'], ['Paid', 'Pending Verification'], true)): ?>
-                                                <div class="pr-small pr-mono">₱<?= ownerEscape(number_format((float) $booking['payment_amount'], 2)) ?></div>
+                                            <?php if ($booking['payment_amount'] !== null): ?>
+                                                <div class="pr-small pr-mono"><?= ownerEscape(ownerAmount($booking['payment_amount'])) ?>
+                                                    · <?= $booking['payment_status'] === 'Paid' ? 'Verified payment' : 'Payment record' ?></div>
+                                            <?php endif; ?>
+                                            <?php if ($booking['deposit_amount_snapshot'] !== null): ?>
+                                                <div class="pr-small">Expected deposit <?= ownerEscape(ownerAmount($booking['deposit_amount_snapshot'])) ?></div>
                                             <?php endif; ?>
                                             <?php if ($booking['receipt_path'] !== null && $booking['payment_id'] !== null): ?>
                                                 <a class="receipt-link" href="payment_receipt.php?id=<?= (int) $booking['payment_id'] ?>">
@@ -634,10 +638,16 @@ try {
                                         </td>
                                         <td>
                                             <?= ownerEscape($booking['refund_status'] ?? '—') ?>
-                                            <?php if ($booking['refund_required']): ?><div class="pr-small">Full refund required</div><?php endif; ?>
+                                            <?php if ($booking['refund_required']): ?>
+                                                <div class="pr-small"><?= $booking['refund_done_at'] === null ? 'Full refund required' : 'Refund completion recorded' ?></div>
+                                            <?php endif; ?>
                                         </td>
                                         <td>
                                             <?php $canCancel = ownerCanCancelReservation($booking['reservation_status'], $booking['hold_expires_at'], $booking['start_time'], $nowUtc); ?>
+                                            <?php $resultActions = array_filter([
+                                                'check_in' => 'Check in', 'mark_completed' => 'Mark Completed', 'mark_no_show' => 'Mark No-show',
+                                            ], fn ($action) => ownerResultAllowed($action, $booking['reservation_status'], $booking['check_in'],
+                                                $booking['start_time'], $grace, $nowUtc), ARRAY_FILTER_USE_KEY); ?>
                                             <?php if (in_array($booking['reservation_status'], ['Pending', 'Held'], true)): ?>
                                                 <?php
                                                 $free = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] === 0.0;
@@ -682,9 +692,15 @@ try {
                                                         </div>
                                                     </details>
                                                 </div>
-                                            <?php elseif (!$canCancel): ?>
+                                            <?php elseif (!$canCancel && !$resultActions): ?>
                                                 <span class="pr-muted">—</span>
                                             <?php endif; ?>
+                                            <?php foreach ($resultActions as $action => $label): ?>
+                                                <form method="post" action="actions.php" data-owner-action data-confirm="<?= ownerEscape($label . '?') ?>">
+                                                    <?php ownerActionFields($action, 'reservation_id', (int) $booking['reservation_id']); ?>
+                                                    <button class="pr-btn pr-btn--secondary pr-btn--sm" type="submit"><?= ownerEscape($label) ?></button>
+                                                </form>
+                                            <?php endforeach; ?>
                                             <?php if ($canCancel): ?>
                                                 <details class="pr-details">
                                                     <summary class="pr-btn pr-btn--secondary pr-btn--sm">Cancel reservation</summary>
@@ -711,6 +727,28 @@ try {
                     <?php ownerPagination($reservations, $params, 'reservation_page', 'Reservation pages'); ?>
                 <?php endif; ?>
             </section>
+            <?php elseif ($view === 'refunds_due'): ?>
+                <?php ownerRefundTable($refunds, $params); ?>
+            <?php elseif ($view === 'settings'): ?>
+                <section class="pr-card">
+                    <div class="pr-card-head"><h2 class="pr-card-title">Facilities and attendance settings</h2></div>
+                    <div class="pr-card-body">
+                        <form method="post" action="actions.php" class="toolbar-row" data-owner-action>
+                            <?php ownerActionFields('save_no_show_grace', 'facility_id', $facilityId); ?>
+                            <label class="pr-field"><span>No-show grace period after slot start (minutes)</span>
+                                <input class="pr-input" type="number" name="grace_minutes" required min="0" max="1440" value="<?= $grace ?>">
+                            </label>
+                            <button class="pr-btn pr-btn--primary" type="submit">Save grace period</button>
+                        </form>
+                    </div>
+                </section>
+            <?php elseif ($view === 'earnings'): ?>
+                <section class="pr-card pr-card-body">
+                    <h2 class="pr-card-title">Earnings recorded this month</h2>
+                    <p class="pr-mono"><?= ownerEscape(ownerAmount((string) $metrics['recorded'])) ?></p>
+                    <p>Gross verified payments. Refund completion is recorded separately.</p>
+                    <a href="?view=refunds_due&amp;facility=<?= $facilityId ?>">Refunds due</a>
+                </section>
             <?php elseif ($view !== 'dashboard'): ?>
                 <section class="pr-card"><div class="pr-empty"><p>This section is not available yet.</p></div></section>
             <?php endif; ?>

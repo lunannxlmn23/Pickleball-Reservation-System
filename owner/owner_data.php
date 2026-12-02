@@ -73,7 +73,7 @@ function ownerAccount(mysqli $db, int $ownerId, bool $lock = false): array
 
 function ownerFacilities(mysqli $db, int $ownerId): array
 {
-    return ownerRows($db, "SELECT f.facility_id, f.facility_name, f.facility_type, f.address, f.listing_status,
+    return ownerRows($db, "SELECT f.facility_id, f.facility_name, f.facility_type, f.address, f.listing_status, f.no_show_grace_minutes,
         b.barangay_name
         FROM facility_owners a JOIN facilities f ON f.facility_id = a.facility_id
         JOIN barangays b ON b.barangay_id = f.barangay_id
@@ -116,7 +116,7 @@ function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
         array_push($params, ownerUtc($date), ownerUtc($date->modify('+1 day')));
     }
     return ownerPage($db, $from,
-        'c.court_name, c.court_status, s.schedule_id, s.start_time, s.end_time, s.schedule_status, s.block_reason,
+        'c.court_name, c.court_status, s.schedule_id, s.start_time, s.end_time, s.schedule_status, s.block_reason, s.calendar_closed,
         EXISTS (SELECT 1 FROM reservations r WHERE r.active_schedule_id = s.schedule_id) AS held,
         EXISTS (SELECT 1 FROM reservations r WHERE r.schedule_id = s.schedule_id) AS has_reservations',
         's.start_time DESC, s.schedule_id DESC', $params, $page);
@@ -140,7 +140,7 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
     return ownerPage($db, $from,
         'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
         r.deposit_amount_snapshot, r.hold_expires_at, r.rejection_reason,
-        r.cancellation_reason, r.cancelled_at, r.refund_required,
+        r.cancellation_reason, r.cancelled_at, r.refund_required, r.refund_done_at,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
         p.receipt_path, p.submitted_at,
@@ -204,7 +204,7 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     $facilityId = (int) $target['facility_id'];
     $courtId = (int) $target['court_id'];
     $scheduleId = (int) $target['schedule_id'];
-    $facility = ownerRows($db, 'SELECT facility_id FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
+    $facility = ownerRows($db, 'SELECT facility_id, no_show_grace_minutes FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
     $court = ownerRows($db, 'SELECT court_id FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE',
         [$courtId, $facilityId])[0] ?? null;
     ownerAccount($db, $ownerId, true);
@@ -221,6 +221,13 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     }
     if ($action === 'cancel_reservation') {
         return ['facility' => $facilityId, 'message' => ownerCancelReservation($db, $ownerId, $reservation, $schedule['start_time'], $reason)];
+    }
+    if (in_array($action, ['check_in', 'mark_completed', 'mark_no_show'], true)) {
+        $message = ownerMarkResult($db, $ownerId, $action, $reservation, $schedule['start_time'], (int) $facility['no_show_grace_minutes']);
+        return ['facility' => $facilityId, 'message' => $message];
+    }
+    if ($action === 'record_refund') {
+        return ['facility' => $facilityId, 'message' => ownerRecordRefund($db, $ownerId, $reservationId, (string) $reason)];
     }
     if (!in_array($reservation['reservation_status'], ['Pending', 'Held'], true)) {
         throw new OwnerError('This reservation has already been reviewed. Reload and try again.', 409);
@@ -278,6 +285,11 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
             [$reason, $ownerId, $reservationId]);
         $message = 'Reservation rejected. Payment and refund records were preserved.';
     }
+    ownerAudit($db, $ownerId, $action, 'reservation', $reservationId, [
+        'previous_status' => $reservation['reservation_status'],
+        'status' => $action === 'confirm_reservation' ? 'Confirmed' : 'Rejected',
+        'reason' => $reason,
+    ]);
     return ['facility' => $facilityId, 'message' => $message];
 }
 
@@ -314,7 +326,7 @@ function ownerChangeSchedule(mysqli $db, int $ownerId, string $action, int $id,
     $facilityId = (int) $target['facility_id'];
     $courtId = (int) $target['court_id'];
     $facility = ownerRows($db, 'SELECT listing_status FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
-    $court = ownerRows($db, 'SELECT court_status FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE',
+    $court = ownerRows($db, 'SELECT court_status, weekly_hours_configured FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE',
         [$courtId, $facilityId])[0] ?? null;
     ownerAccount($db, $ownerId, true);
     $assignment = ownerRows($db, 'SELECT assignment_status FROM facility_owners
@@ -327,6 +339,10 @@ function ownerChangeSchedule(mysqli $db, int $ownerId, string $action, int $id,
     }
 
     if ($creating) {
+        if ($court['weekly_hours_configured'] || ownerRows($db, 'SELECT local_date FROM court_date_hours
+            WHERE court_id = ? AND local_date = ?', [$courtId, $start->format('Y-m-d')])) {
+            throw new OwnerError('Use the weekly template or a date override for this court.', 409);
+        }
         $startUtc = ownerUtc($start);
         $end = $start->add(new DateInterval('PT1H'));
         $endUtc = ownerUtc($end);
@@ -369,5 +385,35 @@ function ownerChangeSchedule(mysqli $db, int $ownerId, string $action, int $id,
     }
     $day = (new DateTimeImmutable($startUtc, new DateTimeZone('UTC')))
         ->setTimezone(new DateTimeZone('Asia/Manila'))->format('Y-m-d');
+    ownerAudit($db, $ownerId, $action, 'court_schedule', $creating ? (int) $db->insert_id : $id,
+        ['court_id' => $courtId, 'start_time' => $startUtc, 'reason' => $reason]);
     return ['facility' => $facilityId, 'court' => $courtId, 'date' => $day];
+}
+
+function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId, int $grace): array
+{
+    $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Manila'));
+    $month = $today->modify('first day of this month');
+    return ownerRows($db, "SELECT
+        COUNT(CASE WHEN s.start_time >= ? AND s.start_time < ?
+            AND r.reservation_status NOT IN ('Cancelled', 'Rejected', 'Expired')
+            AND (r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP()) THEN 1 END) AS today_count,
+        COUNT(CASE WHEN s.start_time > UTC_TIMESTAMP() AND r.active_schedule_id IS NOT NULL
+            AND (r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP()) THEN 1 END) AS upcoming,
+        COUNT(CASE WHEN r.reservation_status = 'Pending' AND p.payment_status = 'Pending Verification'
+            AND p.receipt_path IS NOT NULL THEN 1 END) AS receipts_due,
+        COUNT(CASE WHEN (r.reservation_status = 'Confirmed' AND t.check_in IS NULL
+                AND TIMESTAMPADD(MINUTE, ?, s.start_time) <= UTC_TIMESTAMP())
+            OR (r.reservation_status = 'Checked In' AND t.check_in IS NOT NULL AND s.end_time <= UTC_TIMESTAMP())
+            THEN 1 END) AS results_due,
+        COALESCE(SUM(CASE WHEN p.payment_status = 'Paid' AND p.verified_at >= ? AND p.verified_at < ?
+            THEN p.amount ELSE 0 END), 0) AS recorded
+        FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
+        JOIN court_schedules s ON s.court_id = c.court_id
+        JOIN reservations r ON r.schedule_id = s.schedule_id
+        LEFT JOIN payments p ON p.reservation_id = r.reservation_id
+        LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
+        WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'",
+        [ownerUtc($today), ownerUtc($today->modify('+1 day')), $grace,
+            ownerUtc($month), ownerUtc($month->modify('+1 month')), $ownerId, $facilityId])[0];
 }

@@ -1,6 +1,6 @@
 <?php
 
-require_once __DIR__ . '/owner_data.php';
+require_once __DIR__ . '/schedule_calendar.php';
 requireRouteRole('owner', __FILE__, true);
 
 runAuthPost(static function (): void {
@@ -19,6 +19,14 @@ runAuthPost(static function (): void {
             'reopen_schedule' => ['schedule_id'],
             'confirm_reservation' => ['reservation_id'],
             'reject_reservation', 'cancel_reservation' => ['reservation_id', 'reason'],
+            'check_in', 'mark_completed', 'mark_no_show' => ['reservation_id'],
+            'record_refund' => ['reservation_id', 'refund_reference'],
+            'create_court' => ['facility_id', 'court_name', 'hourly_rate'],
+            'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason'],
+            'save_weekly_hours' => ['court_id', 'weekly'],
+            'save_date_hours' => ['court_id', 'local_date', 'opens', 'closes'],
+            'remove_date_hours' => ['court_id', 'local_date'],
+            'save_no_show_grace' => ['facility_id', 'grace_minutes'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
         if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields])) {
@@ -31,6 +39,9 @@ runAuthPost(static function (): void {
         $start = $action === 'create_schedule' ? ownerManilaDate(postString('start'), 'Y-m-d\TH:i') : null;
         $reasonLimit = $action === 'block_schedule' ? 255 : 1000;
         $reason = in_array('reason', $fields, true) ? trim(postString('reason')) : null;
+        if ($action === 'record_refund') {
+            $reason = ownerText('refund_reference', 500);
+        }
         if ($reason !== null && ($reason === '' || !mb_check_encoding($reason, 'UTF-8')
             || mb_strlen($reason, 'UTF-8') > $reasonLimit
             || preg_match('/[\x00-\x1F\x7F]/', $reason))) {
@@ -44,9 +55,13 @@ runAuthPost(static function (): void {
 
         $db->begin_transaction();
         try {
-            $context = in_array('reservation_id', $fields, true)
-                ? ownerReservationChange($db, $ownerId, $action, $id, $reason)
-                : ownerChangeSchedule($db, $ownerId, $action, $id, $start, $reason);
+            $context = match ($action) {
+                'create_court', 'edit_court' => ownerSaveCourt($db, $ownerId, $action, $id),
+                'save_weekly_hours', 'save_date_hours', 'remove_date_hours' => ownerSaveCalendar($db, $ownerId, $action, $id),
+                'save_no_show_grace' => ownerSaveGrace($db, $ownerId, $id),
+                'create_schedule', 'block_schedule', 'reopen_schedule' => ownerChangeSchedule($db, $ownerId, $action, $id, $start, $reason),
+                default => ownerReservationChange($db, $ownerId, $action, $id, $reason),
+            };
             $db->commit();
         } catch (Throwable $error) {
             $db->rollback();
@@ -61,7 +76,12 @@ runAuthPost(static function (): void {
         };
         $_SESSION['owner_notice'] = $message;
         unset($context['message']);
-        $context['view'] = in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules';
+        $context['view'] = match ($action) {
+            'record_refund' => 'refunds_due',
+            'create_court', 'edit_court' => 'courts',
+            'save_no_show_grace' => 'settings',
+            default => in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules',
+        };
         $redirect = 'dashboard.php?' . http_build_query($context);
         if (!str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
             header_remove('Content-Type');
