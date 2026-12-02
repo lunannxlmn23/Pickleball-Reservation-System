@@ -20,6 +20,32 @@ PickleReserve is a court reservation management system for public and private pi
 
 The system supports multiple Owners managing multiple facilities.
 
+
+### Reservation statuses and transitions
+
+These are the stored values and the transitions currently exposed by the application.
+All Owner actions require an active assignment to the reservation's facility.
+
+| Status | Meaning | Allowed outgoing transitions |
+| --- | --- | --- |
+| `Held` | Temporary unpaid slot hold | Player submits a receipt → `Pending`. Owner can confirm an eligible free or paid hold → `Confirmed`, reject with a reason → `Rejected`, or cancel an unexpired hold → `Cancelled`. System expires eligible unpaid holds → `Expired`. |
+| `Pending` | Reservation awaiting an Owner decision, typically with a receipt under review | Owner confirms when payment rules allow → `Confirmed`, or rejects with a reason → `Rejected`. No standard Owner cancellation. |
+| `Approved` | Legacy approval that still holds the slot | No individual transition in the current UI. |
+| `Confirmed` | Owner confirmed the reservation | Owner checks in → `Checked In`, marks an unchecked-in reservation after its grace period → `No-Show`, or cancels before slot start with a reason and full refund flag → `Cancelled`. |
+| `Checked In` | Owner recorded attendance | Owner completes with a recorded check-in → `Completed`. |
+| `Completed` | Owner completed a checked-in reservation | None. |
+| `No-Show` | Owner recorded that the Player did not check in | Admin can overturn through a dispute → `Cancelled`. A recorded payment triggers a refund flag. |
+| `Cancelled` | Reservation cancelled without deleting its history | None. Refund recording and dispute decisions can update associated data without changing the status. |
+| `Expired` | Unpaid hold timed out | None. |
+| `Rejected` | Owner declined a hold or pending reservation | None. |
+
+The Player booking action creates a `Held` reservation. An explicit Owner court
+closure can bulk-cancel future active holds, including `Pending`, `Approved`,
+`Confirmed`, and `Checked In`, and flags full refunds. Admin facility suspension
+bulk-cancels future `Held` and `Confirmed` reservations and flags refunds for
+`Confirmed`. Active slots are held by `Held`, `Pending`, `Approved`,
+`Confirmed`, and `Checked In`. Disputes have a separate decision record.
+
 ---
 
 ## 2. Development Progress
