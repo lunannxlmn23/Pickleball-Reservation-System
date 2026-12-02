@@ -92,7 +92,7 @@ function ownerFacilities(mysqli $db, int $ownerId): array
 
 function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
 {
-    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status
+    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status, c.deposit_percent
         FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'
         ORDER BY c.court_name, c.court_id", [$ownerId, $facilityId]);

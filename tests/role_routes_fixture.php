@@ -67,7 +67,10 @@ class mysqli
                 'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
             $this->assertScope($sql, $args, 0);
-            $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00']];
+            $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00', 'deposit_percent' => null]];
+        } elseif (str_contains($sql, "WHERE setting_key IN ('deposit_min_percent', 'deposit_max_percent')")) {
+            $rows = [['setting_key' => 'deposit_min_percent', 'setting_value' => '20'],
+                ['setting_key' => 'deposit_max_percent', 'setting_value' => '100']];
         } elseif (str_starts_with($sql, 'SELECT f.facility_id, c.court_id, s.schedule_id')) {
             $this->assertScope($sql, $args, 1);
             if ($args[0] === 14) {

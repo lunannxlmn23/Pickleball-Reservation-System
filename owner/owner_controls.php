@@ -12,8 +12,9 @@ function ownerActionFields(string $action, string $idName, int $id): void
     <?php
 }
 
-function ownerCourtForm(int $facilityId, ?array $court = null): void
+function ownerCourtForm(int $facilityId, array $depositBounds, ?array $court = null): void
 {
+    [$minimum, $maximum] = $depositBounds;
     ?>
     <form method="post" action="actions.php" class="toolbar-row" data-owner-action>
         <?php if ($court === null): ?>
@@ -23,6 +24,11 @@ function ownerCourtForm(int $facilityId, ?array $court = null): void
         <?php endif; ?>
         <label class="pr-field"><span>Court name</span>
             <input class="pr-input" name="court_name" maxlength="100" required value="<?= ownerEscape($court['court_name'] ?? '') ?>">
+        </label>
+        <label class="pr-field"><span>Deposit (%)</span>
+            <input class="pr-input" type="number" name="deposit_percent" min="<?= $minimum ?>" max="<?= $maximum ?>" step="1"
+                   value="<?= $court !== null && $court['deposit_percent'] !== null ? (int) $court['deposit_percent'] : '' ?>">
+            <small>Enter <?= $minimum ?>–<?= $maximum ?>%, or leave blank for the platform default. Applies to new bookings.</small>
         </label>
         <label class="pr-field"><span>Hourly rate (₱)</span>
             <input class="pr-input" type="number" name="hourly_rate" min="0" max="99999999.99" step=".01" required

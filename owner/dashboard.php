@@ -114,6 +114,9 @@ try {
         }
         $grace = (int) $facility['no_show_grace_minutes'];
         $canManage = $facility['listing_status'] === 'Active';
+        if ($view === 'courts') {
+            $depositBounds = ownerDepositBounds($db);
+        }
         if ($view === 'schedules') {
             $schedules = ownerSchedules($db, $ownerId, $facilityId, $schedulePage, $selectedCourt, $date);
             $calendarCourt = $selectedCourt ?? array_key_first($courts);
@@ -403,7 +406,7 @@ try {
                     </h2>
                     <span class="pr-small pr-mono"><?= count($courts) ?> <?= count($courts) === 1 ? 'court' : 'courts' ?></span>
                 </div>
-                <div class="pr-card-body"><?php ownerCourtForm($facilityId); ?></div>
+                <div class="pr-card-body"><?php ownerCourtForm($facilityId, $depositBounds); ?></div>
                 <?php if (!$courts): ?>
                     <div class="pr-empty">
                         <p>No courts are recorded for this facility.</p>
@@ -427,7 +430,7 @@ try {
                                         <td><span class="pr-badge <?= ownerBadgeClass((string) $court['court_status']) ?>"><?= ownerEscape($court['court_status']) ?></span></td>
                                         <td><details class="pr-details">
                                             <summary class="pr-btn pr-btn--secondary pr-btn--sm">Edit court</summary>
-                                            <div class="pr-details-panel"><?php ownerCourtForm($facilityId, $court); ?></div>
+                                            <div class="pr-details-panel"><?php ownerCourtForm($facilityId, $depositBounds, $court); ?></div>
                                         </details></td>
                                     </tr>
                                 <?php endforeach; ?>

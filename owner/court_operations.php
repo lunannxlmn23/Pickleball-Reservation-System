@@ -57,11 +57,16 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     }
     if ($action === 'create_court') {
         ownerLockFacility($db, $ownerId, $id);
-        $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate) VALUES (?, ?, ?)', [$id, $name, $rate]);
-        ownerAudit($db, $ownerId, $action, 'court', (int) $db->insert_id, ['name' => $name, 'hourly_rate' => $rate]);
+        $deposit = ownerPostedDeposit($db);
+        $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate, deposit_percent) VALUES (?, ?, ?, ?)',
+            [$id, $name, $rate, $deposit]);
+        ownerAudit($db, $ownerId, $action, 'court', (int) $db->insert_id,
+            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit]);
         return ['facility' => $id, 'message' => 'Court created.'];
     }
     $court = ownerLockCourt($db, $ownerId, $id);
+    $changeDeposit = array_key_exists('deposit_percent', $_POST);
+    $deposit = $changeDeposit ? ownerPostedDeposit($db) : null;
     $status = postString('court_status');
     $mode = postString('disable_mode');
     if (!in_array($status, ['Active', 'Inactive', 'Maintenance'], true)
@@ -95,15 +100,47 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     }
     $db->execute_query('UPDATE courts SET court_name = ?, hourly_rate = ?, court_status = ? WHERE court_id = ?',
         [$name, $rate, $status, $id]);
+    if ($changeDeposit) {
+        $db->execute_query('UPDATE courts SET deposit_percent = ? WHERE court_id = ?', [$deposit, $id]);
+    }
     $regenerated = [];
     if ($status === 'Active' && $court['court_status'] !== 'Active') {
         $regenerated = ownerGenerateCalendar($db, array_replace($court, ['court_status' => 'Active']));
     }
     ownerAudit($db, $ownerId, $action, 'court', $id, ['name' => $name, 'hourly_rate' => $rate,
         'previous_status' => $court['court_status'], 'status' => $status, 'disable_mode' => $mode, 'cancelled' => $cancelled,
-        'regenerated' => $regenerated]);
+        'regenerated' => $regenerated] + ($changeDeposit ? ['deposit_percent' => $deposit] : []));
     return ['facility' => (int) $court['facility_id'], 'message' => $cancelled
         ? "Court saved. Full refunds were flagged for $cancelled reservations." : 'Court saved.'];
+}
+
+function ownerDepositBounds(mysqli $db, bool $lock = false): array
+{
+    $settings = array_column(ownerRows($db, "SELECT setting_key, setting_value FROM platform_settings
+        WHERE setting_key IN ('deposit_min_percent', 'deposit_max_percent')" . ($lock ? ' FOR SHARE' : ''), []),
+        'setting_value', 'setting_key');
+    $min = filter_var($settings['deposit_min_percent'] ?? null, FILTER_VALIDATE_INT);
+    $max = filter_var($settings['deposit_max_percent'] ?? null, FILTER_VALIDATE_INT);
+    if ($min === false || $max === false || $min < 20 || $max > 100 || $min > $max) {
+        throw new OwnerError('Deposit limits are unavailable. Contact an Admin.', 503);
+    }
+    return [$min, $max];
+}
+
+function ownerPostedDeposit(mysqli $db): ?int
+{
+    $value = $_POST['deposit_percent'] ?? '';
+    if ($value === '') {
+        return null;
+    }
+    [$min, $max] = ownerDepositBounds($db, true);
+    $deposit = is_string($value) ? filter_var($value, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => $min, 'max_range' => $max],
+    ]) : false;
+    if ($deposit === false) {
+        throw new OwnerError("Enter a whole deposit percentage from $min to $max, or leave it blank to use the platform default.", 400);
+    }
+    return $deposit;
 }
 
 function ownerSaveGrace(mysqli $db, int $ownerId, int $facilityId): array

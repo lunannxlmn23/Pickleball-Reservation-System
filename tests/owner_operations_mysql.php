@@ -93,6 +93,16 @@ try {
     $owner = $owners['a'];
     $court = $courts['a'];
     $facility = $facilities['a'];
+    $_POST = ['court_name' => 'Court a', 'hourly_rate' => '150.00', 'court_status' => 'Active', 'deposit_percent' => '35'];
+    ownerSaveCourt($db, $owner, 'edit_court', $court);
+    expect((int) ownerCourts($db, $owner, $facility)[0]['deposit_percent'] === 35, 'Court-specific deposit setting must persist.');
+    foreach (['19', '101', '20.5'] as $invalid) {
+        $_POST['deposit_percent'] = $invalid;
+        denied(400, fn () => ownerSaveCourt($db, $owner, 'edit_court', $court));
+    }
+    $_POST['deposit_percent'] = '';
+    ownerSaveCourt($db, $owner, 'edit_court', $court);
+    expect(ownerCourts($db, $owner, $facility)[0]['deposit_percent'] === null, 'Clearing the deposit restores platform fallback.');
     $tomorrow = new DateTimeImmutable('tomorrow', new DateTimeZone('Asia/Manila'));
     $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
     [, $foreign] = fixtureBooking($db, $courts['b'], $player, $tomorrow->setTime(10, 0), 'Confirmed');
