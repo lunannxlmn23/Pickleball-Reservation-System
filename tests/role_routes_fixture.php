@@ -59,7 +59,7 @@ class mysqli
         } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.facility_type')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['facility_id' => 11, 'facility_name' => 'Owner A Facility', 'facility_type' => 'Public',
-                'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic']];
+                'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00']];
@@ -72,8 +72,11 @@ class mysqli
             $this->assertScope($sql, $args, 1);
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.facility_id FROM courts c')) {
             $this->assertScope($sql, $args, 0);
-        } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE')) {
-            $rows = [['facility_id' => 11]];
+        } elseif (str_starts_with($sql, 'SELECT f.facility_id FROM facility_owners')
+            || str_starts_with($sql, 'SELECT c.facility_id FROM courts c JOIN facility_owners')) {
+            $this->assertScope($sql, $args, 1);
+        } elseif (str_starts_with($sql, 'SELECT facility_id, no_show_grace_minutes FROM facilities WHERE')) {
+            $rows = [['facility_id' => 11, 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT court_id FROM courts WHERE')) {
             $rows = [['court_id' => 12]];
         } elseif (str_starts_with($sql, 'SELECT assignment_status FROM facility_owners')) {
@@ -86,6 +89,9 @@ class mysqli
         } elseif (str_contains($sql, 'COUNT(*) AS total FROM facility_owners')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['total' => 0]];
+        } elseif (str_contains($sql, 'AS today_count')) {
+            $this->assertScope($sql, $args, 5);
+            $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
             $this->assertScope($sql, $args, 0);
         } elseif (str_contains($sql, 'AS active_reservations')) {
@@ -111,6 +117,8 @@ class mysqli
         } elseif (!str_starts_with($sql, 'SET SESSION time_zone')
             && !str_contains($sql, 'information_schema.COLUMNS')
             && !str_contains($sql, 'FROM platform_settings')
+            && !str_contains($sql, 'FROM court_weekly_hours h')
+            && !str_contains($sql, 'FROM court_date_hours h')
             && !str_contains($sql, 'FROM facilities f JOIN barangays b')
             && !str_contains($sql, 'FROM court_schedules s JOIN courts')
             && !str_contains($sql, 'WHERE r.player_id')

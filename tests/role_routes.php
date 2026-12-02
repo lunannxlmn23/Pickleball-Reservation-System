@@ -52,7 +52,8 @@ $routes = [
     'player/dashboard.php' => ['GET', ['player'], 200],
     'player/actions.php' => ['POST', ['player'], 503], // Fixture advertises no booking migrations.
 ];
-$helpers = ['admin/admin_data.php', 'owner/owner_data.php', 'player/player_data.php'];
+$helpers = ['admin/admin_data.php', 'owner/owner_data.php', 'player/player_data.php',
+    'owner/schedule_calendar.php', 'owner/court_operations.php', 'owner/reservation_operations.php', 'owner/owner_controls.php'];
 $files = [...array_keys($routes), ...$helpers, 'auth.php', 'assets/dashboard_layout.php', 'assets/icons.php'];
 verify(mkdir($copy, 0700), 'Could not create fixture directory.');
 try {
@@ -83,7 +84,7 @@ PHP);
     foreach (['reservations', 'courts', 'schedule', 'schedules'] as $view) {
         request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => $view]], 404);
     }
-    foreach (['courts', 'schedules', 'reservations'] as $view) {
+    foreach (['courts', 'schedules', 'reservations', 'refunds_due', 'settings', 'earnings'] as $view) {
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 11]], 200);
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 21]], 404);
     }
@@ -144,6 +145,22 @@ PHP);
             : ['schedule_id' => '23'] + ($action === 'block_schedule' ? ['reason' => 'Synthetic'] : []);
         request('owner/actions.php', ['role' => 'owner', 'method' => 'POST',
             'post' => ['action' => $action, 'csrf_token' => 'fixture-token'] + $fields], 404);
+    }
+    foreach ([
+        'check_in' => ['reservation_id' => '24'],
+        'mark_completed' => ['reservation_id' => '24'],
+        'mark_no_show' => ['reservation_id' => '24'],
+        'record_refund' => ['reservation_id' => '24', 'refund_reference' => 'Synthetic reference'],
+        'create_court' => ['facility_id' => '21', 'court_name' => 'Synthetic', 'hourly_rate' => '1.00'],
+        'edit_court' => ['court_id' => '22', 'court_name' => 'Synthetic', 'hourly_rate' => '1.00'],
+        'save_weekly_hours' => ['court_id' => '22'],
+        'save_date_hours' => ['court_id' => '22'],
+        'remove_date_hours' => ['court_id' => '22'],
+        'save_no_show_grace' => ['facility_id' => '21', 'grace_minutes' => '15'],
+    ] as $action => $fields) {
+        $result = request('owner/actions.php', ['role' => 'owner', 'method' => 'POST',
+            'post' => ['action' => $action, 'csrf_token' => 'fixture-token'] + $fields], 404);
+        verify($result['writes'] === [], "Cross-Owner $action must leave no writes.");
     }
     $rollback = request('owner/actions.php', $cancel + ['status' => 'Confirmed', 'audit_fails' => true], 500);
     verify($rollback['writes'] === [] && $rollback['transaction'] === 'rolled back', 'Failed audit must roll back cancellation.');
