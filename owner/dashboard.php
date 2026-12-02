@@ -1,7 +1,8 @@
 <?php
 
 require_once __DIR__ . '/owner_data.php';
-require_once __DIR__ . '/../assets/icons.php';
+requireRouteRole('owner', __FILE__);
+require_once __DIR__ . '/../assets/dashboard_layout.php';
 
 ini_set('display_errors', '0');
 header('Cache-Control: private, no-store');
@@ -62,6 +63,12 @@ $error = null;
 $facility = null;
 $notice = null;
 $account = null;
+$view = dashboardView('owner', $_GET['view'] ?? null);
+if ($view === null) {
+    http_response_code(404);
+    echo 'Page not found.';
+    exit;
+}
 
 try {
     if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)) {
@@ -73,7 +80,7 @@ try {
     $account = ownerAccount($db, $ownerId);
     $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
-    if (array_diff(array_keys($_GET), ['facility', 'court', 'date', 'schedule_page', 'reservation_page', 'reservation_status'])) {
+    if (array_diff(array_keys($_GET), ['view', 'facility', 'court', 'date', 'schedule_page', 'reservation_page', 'reservation_status'])) {
         throw new OwnerError('This dashboard does not recognize that request.', 400);
     }
     $selected = ownerInteger($_GET['facility'] ?? null);
@@ -104,11 +111,15 @@ try {
         }
         $activeCourts = array_filter($courts, static fn (array $court): bool => $court['court_status'] === 'Active');
         $canManage = $facility['listing_status'] === 'Active';
-        $schedules = ownerSchedules($db, $ownerId, $facilityId, $schedulePage, $selectedCourt, $date);
-        $reservations = ownerReservations($db, $ownerId, $facilityId, $reservationPage,
-            $reservationStatus === '' ? null : $reservationStatus);
-        $params = ['facility' => $facilityId, 'court' => $selectedCourt, 'date' => $date?->format('Y-m-d'), 'schedule_page' => $schedules['page'],
-            'reservation_page' => $reservations['page'], 'reservation_status' => $reservationStatus];
+        if (in_array($view, ['dashboard', 'schedules'], true)) {
+            $schedules = ownerSchedules($db, $ownerId, $facilityId, $schedulePage, $selectedCourt, $date);
+        }
+        if (in_array($view, ['dashboard', 'reservations'], true)) {
+            $reservations = ownerReservations($db, $ownerId, $facilityId, $reservationPage,
+                $reservationStatus === '' ? null : $reservationStatus);
+        }
+        $params = ['view' => $view, 'facility' => $facilityId, 'court' => $selectedCourt,
+            'date' => $date?->format('Y-m-d'), 'reservation_status' => $reservationStatus];
         $notice = $_SESSION['owner_notice'] ?? ($_SESSION['owner_schedule_notice'] ?? null);
         unset($_SESSION['owner_notice'], $_SESSION['owner_schedule_notice']);
         $nowUtc = gmdate('Y-m-d H:i:s');
@@ -282,36 +293,11 @@ try {
     </style>
 </head>
 <body class="pr-app">
-<header class="pr-header">
-    <div class="pr-wrap pr-header-inner">
-        <a class="pr-brand" href="dashboard.php">
-            <?= pr_brand_mark('dark') ?>
-            <span class="pr-brand-title">PickleReserve</span>
-            <span class="pr-brand-role">Owner</span>
-        </a>
-        <?php if ($account): ?>
-            <div class="pr-header-actions">
-                <span class="pr-header-user">
-                    <span class="pr-header-avatar"><?= ownerEscape(mb_strtoupper(mb_substr($account['fullname'], 0, 1))) ?></span>
-                    <span><?= ownerEscape($account['fullname']) ?></span>
-                </span>
-                <form action="../logout.php" method="post">
-                    <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token'] ?? '') ?>">
-                    <button class="pr-header-btn" type="submit">
-                        <?= pr_icon('log-out', 'pr-icon pr-icon--sm') ?>
-                        <span>Log out</span>
-                    </button>
-                </form>
-            </div>
-        <?php endif; ?>
-    </div>
-</header>
-
-<main class="pr-main">
+<?php dashboardLayoutStart('owner', $view, $account !== null, $facility ? ['facility' => $facilityId] : [], $account['fullname'] ?? null); ?>
     <div class="pr-wrap">
         <div class="pr-page-head">
             <div>
-                <h1 class="pr-page-title">Owner Dashboard</h1>
+                <h1 class="pr-page-title"><?= ownerEscape(DASHBOARD_MENUS['owner'][$view][0]) ?></h1>
                 <p class="pr-page-subtitle">Manage assigned facilities, one-hour court schedules, and booking verifications.</p>
             </div>
         </div>
@@ -337,7 +323,7 @@ try {
             <?php if (count($facilities) > 1): ?>
                 <nav class="facility-tabs" aria-label="Assigned facilities">
                     <?php foreach ($facilities as $item): ?>
-                        <a class="facility-tab" href="?facility=<?= (int) $item['facility_id'] ?>"<?= (int) $item['facility_id'] === $facilityId ? ' aria-current="page"' : '' ?>>
+                        <a class="facility-tab" href="?<?= ownerEscape(http_build_query(['view' => $view, 'facility' => (int) $item['facility_id']])) ?>"<?= (int) $item['facility_id'] === $facilityId ? ' aria-current="page"' : '' ?>>
                             <?= pr_icon('building', 'pr-icon pr-icon--sm') ?>
                             <span><?= ownerEscape($item['facility_name']) ?></span>
                         </a>
@@ -345,6 +331,7 @@ try {
                 </nav>
             <?php endif; ?>
 
+            <?php if ($view === 'dashboard'): ?>
             <section class="summary-grid" aria-label="Facility overview">
                 <article class="summary-card">
                     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px;">
@@ -386,18 +373,15 @@ try {
                 </article>
             </section>
 
-            <?php if ($notice !== null): ?>
-                <div class="pr-notice pr-notice--success" role="status">
-                    <?= pr_icon('check-circle') ?>
-                    <span><?= ownerEscape($notice) ?></span>
-                </div>
             <?php endif; ?>
-
+            <?php if ($notice !== null): ?>
+                <div class="pr-notice" role="status"><?= pr_icon('check-circle') ?><span><?= ownerEscape($notice) ?></span></div>
+            <?php endif; ?>
             <div id="schedule-feedback" class="pr-notice pr-notice--error" role="alert" hidden>
-                <?= pr_icon('alert-circle') ?>
-                <span data-feedback-text></span>
+                <?= pr_icon('alert-circle') ?><span data-feedback-text></span>
             </div>
 
+            <?php if ($view === 'courts'): ?>
             <section class="pr-card">
                 <div class="pr-card-head">
                     <h2 class="pr-card-title">
@@ -434,6 +418,7 @@ try {
                 <?php endif; ?>
             </section>
 
+            <?php elseif ($view === 'schedules'): ?>
             <section class="pr-card">
                 <div class="pr-card-head">
                     <h2 class="pr-card-title">
@@ -445,6 +430,7 @@ try {
 
                 <div class="toolbar-stack">
                     <form method="get" class="toolbar-row">
+                        <input type="hidden" name="view" value="<?= ownerEscape($view) ?>">
                         <input type="hidden" name="facility" value="<?= $facilityId ?>">
                         <label class="pr-field">
                             <span>Filter by court</span>
@@ -564,6 +550,7 @@ try {
                 <?php endif; ?>
             </section>
 
+            <?php elseif ($view === 'reservations'): ?>
             <section class="pr-card">
                 <div class="pr-card-head">
                     <h2 class="pr-card-title">
@@ -571,6 +558,7 @@ try {
                         <span>Reservations &amp; history</span>
                     </h2>
                     <form method="get" class="toolbar-row" style="gap:8px;">
+                        <input type="hidden" name="view" value="<?= ownerEscape($view) ?>">
                         <input type="hidden" name="facility" value="<?= $facilityId ?>">
                         <input type="hidden" name="court" value="<?= ownerEscape((string) ($selectedCourt ?? '')) ?>">
                         <input type="hidden" name="date" value="<?= ownerEscape($date?->format('Y-m-d') ?? '') ?>">
@@ -621,6 +609,10 @@ try {
                                             <?php if ($booking['rejection_reason'] !== null): ?>
                                                 <div class="pr-small" style="margin-top:4px;max-width:180px;"><?= ownerEscape($booking['rejection_reason']) ?></div>
                                             <?php endif; ?>
+                                            <?php if ($booking['cancelled_at'] !== null): ?>
+                                                <div class="pr-small"><?= ownerEscape($booking['cancellation_reason']) ?></div>
+                                                <div class="pr-small"><?= ownerEscape(ownerManilaTime($booking['cancelled_at'])) ?></div>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="pr-mono <?= $booking['agreed_amount'] === null ? 'amount-unknown' : '' ?>"><?= ownerEscape(ownerAmount($booking['agreed_amount'])) ?></td>
                                         <td>
@@ -640,8 +632,12 @@ try {
                                             <?php elseif ($booking['check_in'] !== null): ?>Checked in · <?= ownerEscape(ownerManilaTime($booking['check_in'])) ?>
                                             <?php else: ?>—<?php endif; ?>
                                         </td>
-                                        <td><?= ownerEscape($booking['refund_status'] ?? '—') ?></td>
                                         <td>
+                                            <?= ownerEscape($booking['refund_status'] ?? '—') ?>
+                                            <?php if ($booking['refund_required']): ?><div class="pr-small">Full refund required</div><?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <?php $canCancel = ownerCanCancelReservation($booking['reservation_status'], $booking['hold_expires_at'], $booking['start_time'], $nowUtc); ?>
                                             <?php if (in_array($booking['reservation_status'], ['Pending', 'Held'], true)): ?>
                                                 <?php
                                                 $free = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] === 0.0;
@@ -686,8 +682,25 @@ try {
                                                         </div>
                                                     </details>
                                                 </div>
-                                            <?php else: ?>
+                                            <?php elseif (!$canCancel): ?>
                                                 <span class="pr-muted">—</span>
+                                            <?php endif; ?>
+                                            <?php if ($canCancel): ?>
+                                                <details class="pr-details">
+                                                    <summary class="pr-btn pr-btn--secondary pr-btn--sm">Cancel reservation</summary>
+                                                    <div class="pr-details-panel">
+                                                        <form method="post" action="actions.php" class="res-reject-form" data-owner-action
+                                                              data-confirm="<?= $booking['reservation_status'] === 'Confirmed' ? 'Cancel this reservation and record a full refund requirement?' : 'Cancel this unpaid hold?' ?>">
+                                                            <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token']) ?>">
+                                                            <input type="hidden" name="action" value="cancel_reservation">
+                                                            <input type="hidden" name="reservation_id" value="<?= (int) $booking['reservation_id'] ?>">
+                                                            <label class="pr-field"><span>Cancellation reason</span>
+                                                                <textarea class="pr-textarea" name="reason" required maxlength="1000"></textarea>
+                                                            </label>
+                                                            <button class="pr-btn pr-btn--danger-solid pr-btn--sm" type="submit">Confirm cancellation</button>
+                                                        </form>
+                                                    </div>
+                                                </details>
                                             <?php endif; ?>
                                         </td>
                                     </tr>
@@ -698,9 +711,12 @@ try {
                     <?php ownerPagination($reservations, $params, 'reservation_page', 'Reservation pages'); ?>
                 <?php endif; ?>
             </section>
+            <?php elseif ($view !== 'dashboard'): ?>
+                <section class="pr-card"><div class="pr-empty"><p>This section is not available yet.</p></div></section>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
-</main>
+<?php dashboardLayoutEnd('owner'); ?>
 
 <?php if (!$error && $facility): ?>
 <script>

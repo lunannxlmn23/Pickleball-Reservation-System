@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../auth.php';
+denyDirectAccess(__FILE__);
 
 final class OwnerError extends RuntimeException {}
 
@@ -23,6 +24,12 @@ function ownerSessionId(): int
         throw new OwnerError('Sign in to view assigned facilities.', 401);
     }
     return $id;
+}
+
+function ownerApplicationCanSubmit(?string $role, ?string $status): bool
+{
+    return in_array($role, OWNER_ROUTE_EXCEPTIONS['application_action.php'], true)
+        && ($status === null || $status === 'rejected');
 }
 
 function ownerDb(): mysqli
@@ -133,10 +140,52 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
     return ownerPage($db, $from,
         'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
         r.deposit_amount_snapshot, r.hold_expires_at, r.rejection_reason,
+        r.cancellation_reason, r.cancelled_at, r.refund_required,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
         p.receipt_path, p.submitted_at,
         t.check_in, t.check_out, f.refund_status', 's.start_time DESC, r.reservation_id DESC', $params, $page);
+}
+
+function ownerCanCancelReservation(string $status, ?string $expiresAt, string $startTime, string $now): bool
+{
+    return match ($status) {
+        'Held' => $expiresAt !== null && $expiresAt > $now,
+        'Confirmed' => $startTime > $now,
+        default => false,
+    };
+}
+
+function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, string $startTime, ?string $reason): string
+{
+    if ($reason === null || trim($reason) === '') {
+        throw new OwnerError('A cancellation reason is required.', 400);
+    }
+    $status = $reservation['reservation_status'];
+    if (!ownerCanCancelReservation($status, $reservation['hold_expires_at'], $startTime, gmdate('Y-m-d H:i:s'))) {
+        throw new OwnerError('This reservation is no longer eligible for cancellation.', 409);
+    }
+    $reservationId = (int) $reservation['reservation_id'];
+    $refundRequired = $status === 'Confirmed';
+    $db->execute_query("UPDATE reservations SET reservation_status = 'Cancelled', cancellation_reason = ?,
+        cancelled_by = 'owner', cancelled_at = UTC_TIMESTAMP(), refund_required = ?, hold_expires_at = NULL
+        WHERE reservation_id = ? AND reservation_status = ?
+        AND ((reservation_status = 'Held' AND hold_expires_at > UTC_TIMESTAMP())
+          OR (reservation_status = 'Confirmed' AND ? > UTC_TIMESTAMP()))",
+        [$reason, (int) $refundRequired, $reservationId, $status, $startTime]);
+    if ($db->affected_rows !== 1) {
+        throw new OwnerError('This reservation is no longer eligible for cancellation.', 409);
+    }
+    $db->execute_query("INSERT INTO audit_logs (actor_id, action_name, target_type, target_id, details, created_at)
+        VALUES (?, 'cancel_reservation', 'reservation', ?, ?, UTC_TIMESTAMP())",
+        [$ownerId, $reservationId, json_encode([
+            'previous_status' => $status,
+            'reason' => $reason,
+            'refund_required' => $refundRequired,
+        ], JSON_THROW_ON_ERROR)]);
+    return $refundRequired
+        ? 'Reservation cancelled. A full refund is required.'
+        : 'Reservation cancelled.';
 }
 
 function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $reservationId,
@@ -161,7 +210,7 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     ownerAccount($db, $ownerId, true);
     $assignment = ownerRows($db, 'SELECT assignment_status FROM facility_owners WHERE facility_id = ? AND owner_id = ? FOR UPDATE',
         [$facilityId, $ownerId])[0] ?? null;
-    $schedule = ownerRows($db, 'SELECT schedule_id FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
+    $schedule = ownerRows($db, 'SELECT schedule_id, start_time FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
         [$scheduleId, $courtId])[0] ?? null;
     $reservation = ownerRows($db, 'SELECT reservation_id, reservation_status, agreed_amount,
         hold_expires_at, deposit_amount_snapshot FROM reservations
@@ -169,6 +218,9 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     if ($facility === null || $court === null || $schedule === null || $reservation === null
         || ($assignment['assignment_status'] ?? null) !== 'Active') {
         throw new OwnerError('Reservation not available.', 404);
+    }
+    if ($action === 'cancel_reservation') {
+        return ['facility' => $facilityId, 'message' => ownerCancelReservation($db, $ownerId, $reservation, $schedule['start_time'], $reason)];
     }
     if (!in_array($reservation['reservation_status'], ['Pending', 'Held'], true)) {
         throw new OwnerError('This reservation has already been reviewed. Reload and try again.', 409);

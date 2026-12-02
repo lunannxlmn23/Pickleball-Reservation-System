@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/owner_data.php';
+requireRouteRole('owner', __FILE__, true);
 
 runAuthPost(static function (): void {
     try {
@@ -17,7 +18,7 @@ runAuthPost(static function (): void {
             'block_schedule' => ['schedule_id', 'reason'],
             'reopen_schedule' => ['schedule_id'],
             'confirm_reservation' => ['reservation_id'],
-            'reject_reservation' => ['reservation_id', 'reason'],
+            'reject_reservation', 'cancel_reservation' => ['reservation_id', 'reason'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
         if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields])) {
@@ -28,17 +29,22 @@ runAuthPost(static function (): void {
             throw new OwnerError('Select a valid court or schedule.', 400);
         }
         $start = $action === 'create_schedule' ? ownerManilaDate(postString('start'), 'Y-m-d\TH:i') : null;
-        $reason = in_array($action, ['block_schedule', 'reject_reservation'], true) ? trim(postString('reason')) : null;
+        $reasonLimit = $action === 'block_schedule' ? 255 : 1000;
+        $reason = in_array('reason', $fields, true) ? trim(postString('reason')) : null;
         if ($reason !== null && ($reason === '' || !mb_check_encoding($reason, 'UTF-8')
-            || mb_strlen($reason, 'UTF-8') > ($action === 'reject_reservation' ? 1000 : 255)
+            || mb_strlen($reason, 'UTF-8') > $reasonLimit
             || preg_match('/[\x00-\x1F\x7F]/', $reason))) {
-            throw new OwnerError($action === 'reject_reservation'
-                ? 'Enter a rejection reason of 1 to 1000 characters.' : 'Enter a block reason of 1 to 255 characters.', 400);
+            $label = match ($action) {
+                'reject_reservation' => 'rejection',
+                'cancel_reservation' => 'cancellation',
+                default => 'block',
+            };
+            throw new OwnerError("Enter a $label reason of 1 to $reasonLimit characters.", 400);
         }
 
         $db->begin_transaction();
         try {
-            $context = in_array($action, ['confirm_reservation', 'reject_reservation'], true)
+            $context = in_array('reservation_id', $fields, true)
                 ? ownerReservationChange($db, $ownerId, $action, $id, $reason)
                 : ownerChangeSchedule($db, $ownerId, $action, $id, $start, $reason);
             $db->commit();
@@ -54,6 +60,8 @@ runAuthPost(static function (): void {
             default => $context['message'],
         };
         $_SESSION['owner_notice'] = $message;
+        unset($context['message']);
+        $context['view'] = in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules';
         $redirect = 'dashboard.php?' . http_build_query($context);
         if (!str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
             header_remove('Content-Type');

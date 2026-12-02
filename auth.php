@@ -29,12 +29,39 @@ function startAuthSession(): void
     }
 }
 
-function requireDashboardRole(string $role): void
+// Onboarding lives under /owner/ but has its own access rules.
+const OWNER_ROUTE_EXCEPTIONS = [
+    'application.php' => ['player', 'owner'],
+    'application_action.php' => ['player'],
+];
+
+function routeRoles(string $group, string $file): array
+{
+    return $group === 'owner' && isset(OWNER_ROUTE_EXCEPTIONS[$file])
+        ? OWNER_ROUTE_EXCEPTIONS[$file]
+        : [$group];
+}
+
+function requireRouteRole(string $group, string $entryPoint, bool $json = false): void
 {
     startAuthSession();
+    if (empty($_SESSION['user_id'])
+        || !in_array($_SESSION['role'] ?? null, routeRoles($group, basename($entryPoint)), true)) {
+        header('Cache-Control: no-store');
+        if ($json) {
+            header('Content-Type: application/json; charset=UTF-8');
+            authResponse(403, false, 'You do not have access to this page.');
+        }
+        http_response_code(403);
+        echo 'You do not have access to this page.';
+        exit;
+    }
+}
 
-    if (empty($_SESSION['user_id']) || ($_SESSION['role'] ?? null) !== $role) {
-        header('Location: ../login.php');
+function denyDirectAccess(string $file): void
+{
+    if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpath($file)) {
+        http_response_code(404);
         exit;
     }
 }

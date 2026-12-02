@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/owner_data.php';
+requireRouteRole('owner', __FILE__);
 require_once __DIR__ . '/../assets/icons.php';
 
 startAuthSession();
@@ -19,7 +20,7 @@ try {
     $db = ownerDb();
     $account = ownerRows($db, 'SELECT role FROM users WHERE id = ?', [$userId])[0] ?? null;
     $role = $account['role'] ?? null;
-    if (!in_array($role, ['player', 'owner'], true)) {
+    if (!in_array($role, routeRoles('owner', basename(__FILE__)), true)) {
         throw new OwnerError('Player or Owner access is required.', 403);
     }
     $application = ownerRows($db, 'SELECT * FROM owner_applications WHERE user_id = ?', [$userId])[0] ?? null;
@@ -33,7 +34,7 @@ try {
     $error = 'Owner application status is unavailable. Try again.';
 }
 
-$canApply = $role === 'player' && (!$application || $application['application_status'] === 'rejected');
+$canApply = ownerApplicationCanSubmit($role, $application['application_status'] ?? null);
 $backHref = $role === 'owner' ? 'dashboard.php' : '../player/dashboard.php';
 ?>
 <!DOCTYPE html>

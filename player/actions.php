@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/player_data.php';
+requireRouteRole('player', __FILE__, true);
 require_once __DIR__ . '/../private_storage.php';
 
 function playerInteger(mixed $value): ?int

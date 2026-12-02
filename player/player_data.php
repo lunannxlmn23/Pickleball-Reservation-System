@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../auth.php';
+denyDirectAccess(__FILE__);
 
 final class PlayerError extends RuntimeException {}
 

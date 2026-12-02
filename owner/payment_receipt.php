@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/owner_data.php';
+requireRouteRole('owner', __FILE__);
 require_once __DIR__ . '/../private_storage.php';
 
 header('Cache-Control: private, no-store');

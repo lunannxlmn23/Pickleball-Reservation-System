@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../auth.php';
+denyDirectAccess(__FILE__);
 
 final class AdminError extends RuntimeException {}
 
@@ -62,17 +63,6 @@ function adminPage(mysqli $db, string $from, string $select, string $order, arra
     $offset = ($page - 1) * $size;
     $rows = adminRows($db, "SELECT $select $from ORDER BY $order LIMIT ? OFFSET ?", [...$selectValues, ...$values, $size, $offset]);
     return compact('rows', 'total', 'pages', 'page', 'offset', 'key');
-}
-
-function adminReservations(mysqli $db, int $size): array
-{
-    return adminPage(
-        $db,
-        'FROM reservations r JOIN users u ON u.id = r.player_id JOIN court_schedules s ON s.schedule_id = r.schedule_id
-         JOIN courts c ON c.court_id = s.court_id JOIN facilities f ON f.facility_id = c.facility_id',
-        'r.booking_reference, r.reservation_status, u.fullname, f.facility_name, c.court_name, s.start_time, s.end_time',
-        'r.created_at DESC, r.reservation_id DESC', [], 'page', $size
-    );
 }
 
 function adminMetrics(mysqli $db): array
@@ -139,18 +129,6 @@ function adminApplications(mysqli $db): array
          (SELECT GROUP_CONCAT(d.document_id ORDER BY d.document_type SEPARATOR ',')
             FROM owner_application_documents d WHERE d.application_id = a.application_id) AS document_ids,
          u.fullname, u.username, reviewer.fullname AS reviewer', "a.application_status <> 'pending', a.application_id DESC", [], 'applications');
-}
-
-function adminCourts(mysqli $db): array
-{
-    return adminPage($db, 'FROM courts c JOIN facilities f ON f.facility_id = c.facility_id',
-        'c.court_name, c.court_status, c.hourly_rate, f.facility_name', 'c.court_id DESC', [], 'courts');
-}
-
-function adminSchedules(mysqli $db): array
-{
-    return adminPage($db, 'FROM court_schedules s JOIN courts c ON c.court_id = s.court_id JOIN facilities f ON f.facility_id = c.facility_id',
-        'f.facility_name, c.court_name, s.start_time, s.end_time, s.schedule_status', 's.start_time DESC, s.schedule_id DESC', [], 'page');
 }
 
 function adminFacilities(mysqli $db): array

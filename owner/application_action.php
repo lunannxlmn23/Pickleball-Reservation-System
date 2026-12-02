@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/owner_data.php';
+requireRouteRole('owner', __FILE__, true);
 require_once __DIR__ . '/../private_storage.php';
 
 runAuthPost(static function (): void {
@@ -9,11 +10,15 @@ runAuthPost(static function (): void {
         $userId = ownerSessionId();
         $db = ownerDb();
         $account = ownerRows($db, 'SELECT role FROM users WHERE id = ?', [$userId])[0] ?? null;
-        if (($account['role'] ?? null) !== 'player') {
+        if (!in_array($account['role'] ?? null, routeRoles('owner', 'application_action.php'), true)) {
             throw new OwnerError('Only a Player can submit an Owner application.', 403);
         }
         if (!is_string($_SESSION['csrf_token'] ?? null) || !hash_equals($_SESSION['csrf_token'], postString('csrf_token'))) {
             throw new OwnerError('Invalid request token. Reload and try again.', 403);
+        }
+        $existing = ownerRows($db, 'SELECT application_status FROM owner_applications WHERE user_id = ?', [$userId])[0] ?? null;
+        if (!ownerApplicationCanSubmit($account['role'], $existing['application_status'] ?? null)) {
+            throw new OwnerError('An application is already under review or has been approved.', 409);
         }
         if (array_diff(array_keys($_POST), ['csrf_token', 'business_name', 'business_type', 'business_address', 'contact_number'])
             || array_diff(array_keys($_FILES), ['business_document', 'facility_document'])
@@ -38,11 +43,11 @@ runAuthPost(static function (): void {
         $db->begin_transaction();
         try {
             $lockedAccount = ownerRows($db, 'SELECT role FROM users WHERE id = ? FOR UPDATE', [$userId])[0] ?? null;
-            if (($lockedAccount['role'] ?? null) !== 'player') {
+            if (!in_array($lockedAccount['role'] ?? null, routeRoles('owner', 'application_action.php'), true)) {
                 throw new OwnerError('Only a Player can submit an Owner application.', 403);
             }
             $application = ownerRows($db, 'SELECT application_id, application_status FROM owner_applications WHERE user_id = ? FOR UPDATE', [$userId])[0] ?? null;
-            if ($application && $application['application_status'] !== 'rejected') {
+            if (!ownerApplicationCanSubmit($lockedAccount['role'], $application['application_status'] ?? null)) {
                 throw new OwnerError('An application is already under review or has been approved.', 409);
             }
             if ($application) {

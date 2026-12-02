@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/admin_data.php';
-require_once __DIR__ . '/../assets/icons.php';
+requireRouteRole('admin', __FILE__);
+require_once __DIR__ . '/../assets/dashboard_layout.php';
 
 header('Cache-Control: no-store');
 
@@ -93,19 +94,14 @@ function adminForm(string $action, int $id, string $class = 'admin-inline-form')
     <?php
 }
 
-$views = [
-    'dashboard' => ['label' => 'Dashboard', 'icon' => 'grid'],
-    'reservations' => ['label' => 'Reservations', 'icon' => 'calendar'],
-    'courts' => ['label' => 'Courts', 'icon' => 'court'],
-    'users' => ['label' => 'Users', 'icon' => 'users'],
-    'schedule' => ['label' => 'Schedule', 'icon' => 'clock'],
-    'reports' => ['label' => 'Reports', 'icon' => 'chart'],
-    'settings' => ['label' => 'Settings', 'icon' => 'settings'],
-];
-$requested = $_GET['view'] ?? null;
-$view = is_string($requested) && isset($views[$requested]) ? $requested : 'dashboard';
+$view = dashboardView('admin', $_GET['view'] ?? null);
+if ($view === null) {
+    http_response_code(404);
+    echo 'Page not found.';
+    exit;
+}
 $params = ['view' => $view];
-foreach (['page', 'applications', 'courts', 'facilities', 'permissions', 'assignments'] as $pageKey) {
+foreach (['page', 'applications', 'facilities', 'permissions', 'assignments'] as $pageKey) {
     $pageValue = filter_var($_GET[$pageKey] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     if ($pageValue !== false) {
         $params[$pageKey] = $pageValue;
@@ -128,20 +124,19 @@ try {
     switch ($view) {
         case 'dashboard':
             $metrics = adminMetrics($db);
-            $reservations = adminReservations($db, 4);
-            break;
-        case 'reservations':
-            $reservations = adminReservations($db, 20);
             break;
         case 'users':
             $value = $_GET['search'] ?? '';
             $search = is_string($value) && mb_check_encoding($value, 'UTF-8') ? mb_substr(trim($value), 0, 200, 'UTF-8') : '';
             $params['search'] = $search;
             $users = adminUsers($db, $search);
+            break;
+        case 'applications':
             $applications = adminApplications($db);
             break;
-        case 'courts':
-            $courts = adminCourts($db);
+        case 'listings':
+            // TODO Phase 3: replace the authorization gate with post-publish moderation (suspend/reinstate).
+            // Owner assignment becomes an audited Admin-only correction tool.
             $facilities = adminFacilities($db);
             if (isset($_GET['facility'])) {
                 $facilityId = adminId($_GET['facility']);
@@ -153,10 +148,7 @@ try {
                 $assignments = adminAssignments($db, $facilityId);
             }
             break;
-        case 'schedule':
-            $schedules = adminSchedules($db);
-            break;
-        case 'settings':
+        case 'platform_rules':
             $platformSettings = adminSettings($db);
             break;
     }
@@ -596,43 +588,10 @@ try {
         </div>
     </main>
 <?php else: ?>
-    <div class="admin-shell">
-        <aside class="sidebar">
-            <a class="sidebar-brand" href="<?= h(adminUrl(['view' => 'dashboard'])) ?>">
-                <?= pr_brand_mark('dark') ?>
-                <span class="sidebar-brand-copy">
-                    <span class="sidebar-brand-name">PickleReserve</span>
-                    <span class="sidebar-brand-sub">Admin Console</span>
-                </span>
-            </a>
-
-            <nav class="sidebar-nav" aria-label="Main navigation">
-                <?php foreach ($views as $key => $meta): ?>
-                    <a data-view="<?= h($key) ?>"
-                       href="<?= h(adminUrl(['view' => $key])) ?>"
-                       <?= $view === $key ? 'class="active" aria-current="page"' : '' ?>
-                       title="<?= h($meta['label']) ?>">
-                        <?= pr_icon($meta['icon']) ?>
-                        <span><?= h($meta['label']) ?></span>
-                    </a>
-                <?php endforeach; ?>
-            </nav>
-
-            <div class="sidebar-bottom">
-                <form action="../logout.php" method="post">
-                    <input type="hidden" name="csrf_token" value="<?= h($_SESSION['csrf_token']) ?>">
-                    <button class="sidebar-logout" type="submit" title="Log out">
-                        <?= pr_icon('log-out') ?>
-                        <span>Logout</span>
-                    </button>
-                </form>
-            </div>
-        </aside>
-
-        <main class="admin-main" id="dashboard">
+    <?php dashboardLayoutStart('admin', $view, true); ?>
             <div id="dashboardContent">
                 <header class="topbar">
-                    <h1><?= $view === 'dashboard' ? 'Hello, ' . h($account['fullname']) : h($views[$view]['label']) ?></h1>
+                    <h1><?= $view === 'dashboard' ? 'Hello, ' . h($account['fullname']) : h(DASHBOARD_MENUS['admin'][$view][0]) ?></h1>
                     <div class="top-actions">
                         <div class="popover-wrap support-wrap">
                             <button class="top-icon-btn" id="supportButton" type="button" aria-expanded="false">
@@ -727,36 +686,6 @@ try {
                             </div>
                         </article>
                     </section>
-                <?php endif; ?>
-
-                <?php if (!$error && in_array($view, ['dashboard', 'reservations'], true)): ?>
-                    <section class="pr-card" id="reservations">
-                        <div class="pr-card-head">
-                            <h2 class="pr-card-title">
-                                <?= pr_icon('calendar') ?>
-                                <span><?= $view === 'dashboard' ? 'Recent Reservations' : 'All Reservations' ?></span>
-                            </h2>
-                            <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => $view === 'dashboard' ? 'reservations' : 'dashboard'])) ?>">
-                                <?php if ($view === 'dashboard'): ?>
-                                    <span>View all</span>
-                                    <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
-                                <?php else: ?>
-                                    <?= pr_icon('arrow-left', 'pr-icon pr-icon--sm') ?>
-                                    <span>Back to overview</span>
-                                <?php endif; ?>
-                            </a>
-                        </div>
-                        <?php adminTable($reservations, ['Reference', 'Player', 'Facility', 'Court', 'Start (Manila)', 'End (Manila)', 'Status'], $params, static function ($row) { ?>
-                            <td class="pr-mono"><strong><?= h($row['booking_reference']) ?></strong></td>
-                            <td><?= h($row['fullname']) ?></td>
-                            <td><?= h($row['facility_name']) ?></td>
-                            <td><?= h($row['court_name']) ?></td>
-                            <td class="pr-mono"><?= h(adminDate($row['start_time'])) ?></td>
-                            <td class="pr-mono"><?= h(adminDate($row['end_time'])) ?></td>
-                            <td><?= adminBadge($row['reservation_status']) ?></td>
-                        <?php }, 'No reservations found.'); ?>
-                    </section>
-
                 <?php elseif (!$error && $view === 'users'): ?>
                     <section class="pr-card">
                         <div class="pr-card-head">
@@ -799,6 +728,7 @@ try {
                         <?php }, 'No matching accounts.'); ?>
                     </section>
 
+                <?php elseif ($view === 'applications'): ?>
                     <section class="pr-card">
                         <div class="pr-card-head">
                             <h2 class="pr-card-title">
@@ -863,7 +793,7 @@ try {
                         <?php }, 'No Owner applications submitted.'); ?>
                     </section>
 
-                <?php elseif (!$error && $view === 'courts'): ?>
+                <?php elseif (!$error && $view === 'listings'): ?>
                     <section class="pr-card">
                         <div class="pr-card-head">
                             <h2 class="pr-card-title">
@@ -880,7 +810,7 @@ try {
                                 <?php if ($row['needs_review']): ?>
                                     <div class="pr-small" style="color:var(--pr-warn-text);margin-bottom:5px;">Authorization needs review</div>
                                 <?php endif; ?>
-                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => 'courts', 'facility' => $row['facility_id']])) ?>">
+                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => 'listings', 'facility' => $row['facility_id']])) ?>">
                                     <?= pr_icon('shield-check', 'pr-icon pr-icon--sm') ?>
                                     <span>Review facility</span>
                                 </a>
@@ -982,39 +912,7 @@ try {
                         </section>
                     <?php endif; ?>
 
-                    <section class="pr-card">
-                        <div class="pr-card-head">
-                            <h2 class="pr-card-title">
-                                <?= pr_icon('court') ?>
-                                <span>Courts</span>
-                            </h2>
-                        </div>
-                        <?php adminTable($courts, ['Facility', 'Court', 'Hourly Rate', 'Status'], $params, static function ($row) { ?>
-                            <td><?= h($row['facility_name']) ?></td>
-                            <td><strong><?= h($row['court_name']) ?></strong></td>
-                            <td class="pr-mono">₱<?= h(number_format((float) $row['hourly_rate'], 2)) ?></td>
-                            <td><?= adminBadge($row['court_status']) ?></td>
-                        <?php }, 'No courts found.'); ?>
-                    </section>
-
-                <?php elseif (!$error && $view === 'schedule'): ?>
-                    <section class="pr-card">
-                        <div class="pr-card-head">
-                            <h2 class="pr-card-title">
-                                <?= pr_icon('clock') ?>
-                                <span>Court Schedules</span>
-                            </h2>
-                        </div>
-                        <?php adminTable($schedules, ['Facility', 'Court', 'Start (Manila)', 'End (Manila)', 'Status'], $params, static function ($row) { ?>
-                            <td><?= h($row['facility_name']) ?></td>
-                            <td><strong><?= h($row['court_name']) ?></strong></td>
-                            <td class="pr-mono"><?= h(adminDate($row['start_time'])) ?></td>
-                            <td class="pr-mono"><?= h(adminDate($row['end_time'])) ?></td>
-                            <td><?= adminBadge($row['schedule_status']) ?></td>
-                        <?php }, 'No schedules found.'); ?>
-                    </section>
-
-                <?php elseif (!$error && $view === 'settings'): ?>
+                <?php elseif (!$error && $view === 'platform_rules'): ?>
                     <section class="pr-card">
                         <div class="pr-card-head">
                             <h2 class="pr-card-title">
@@ -1069,24 +967,13 @@ try {
                         </div>
                     </section>
 
-                <?php elseif (!$error && $view === 'reports'): ?>
+                <?php else: ?>
                     <section class="pr-card">
-                        <div class="pr-card-head">
-                            <h2 class="pr-card-title">
-                                <?= pr_icon('chart') ?>
-                                <span>Reports &amp; Analytics</span>
-                            </h2>
-                        </div>
-                        <div class="pr-empty">
-                            <div class="pr-empty-icon"><?= pr_icon('chart', 'pr-icon pr-icon--lg') ?></div>
-                            <p>Reports and analytics are not available yet. Booking summaries will appear here once reporting is enabled.</p>
-                        </div>
+                        <div class="pr-empty"><p>This section is not available yet.</p></div>
                     </section>
                 <?php endif; ?>
             </div>
-        </main>
-    </div>
-
+    <?php dashboardLayoutEnd('admin'); ?>
     <script>
         const menus = [
             [document.querySelector('#supportButton'), document.querySelector('#supportMenu'), '.support-wrap'],

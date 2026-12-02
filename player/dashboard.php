@@ -1,8 +1,9 @@
 <?php
 
 require_once __DIR__ . '/player_data.php';
+requireRouteRole('player', __FILE__);
 require_once __DIR__ . '/../private_storage.php';
-require_once __DIR__ . '/../assets/icons.php';
+require_once __DIR__ . '/../assets/dashboard_layout.php';
 
 header('Cache-Control: private, no-store');
 
@@ -266,34 +267,7 @@ try {
     </style>
 </head>
 <body class="pr-app">
-<header class="pr-header">
-    <div class="pr-wrap pr-header-inner">
-        <a class="pr-brand" href="dashboard.php">
-            <?= pr_brand_mark('dark') ?>
-            <span class="pr-brand-title">PickleReserve</span>
-            <span class="pr-brand-role">Player</span>
-        </a>
-        <div class="pr-header-actions">
-            <a class="pr-header-link" href="#bookings">
-                <?= pr_icon('calendar', 'pr-icon pr-icon--sm') ?>
-                <span>My Reservations</span>
-            </a>
-            <a class="pr-header-link" href="../owner/application.php">
-                <?= pr_icon('briefcase', 'pr-icon pr-icon--sm') ?>
-                <span>Become an Owner</span>
-            </a>
-            <form action="../logout.php" method="post">
-                <input type="hidden" name="csrf_token" value="<?= playerEscape($_SESSION['csrf_token'] ?? '') ?>">
-                <button class="pr-header-btn" type="submit">
-                    <?= pr_icon('log-out', 'pr-icon pr-icon--sm') ?>
-                    <span>Log out</span>
-                </button>
-            </form>
-        </div>
-    </div>
-</header>
-
-<main class="pr-main">
+<?php dashboardLayoutStart('player', 'dashboard', $error === null); ?>
     <div class="pr-wrap">
         <div class="pr-page-head">
             <div>
@@ -499,7 +473,7 @@ try {
             </section>
         <?php endif; ?>
     </div>
-</main>
+<?php dashboardLayoutEnd('player'); ?>
 
 <script>
     const feedback = document.querySelector('#feedback');
