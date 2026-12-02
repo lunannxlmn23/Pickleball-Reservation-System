@@ -6,6 +6,10 @@ if (PHP_SAPI !== 'cli') {
 }
 
 // Dedicated disposable database only. This script never loads application config.
+if (!in_array(getenv('PICKLERESERVE_ENV'), ['development', 'test'], true)) {
+    fwrite(STDERR, "Set PICKLERESERVE_ENV to development or test before running the disposable seed.\n");
+    exit(2);
+}
 $data = realpath($argv[2] ?? '');
 $database = $argv[3] ?? '';
 $port = filter_var($argv[4] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 19363, 'max_range' => 19369]]);

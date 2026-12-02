@@ -6,6 +6,7 @@ running the seed. Use the test administrator password through the local
 `PICKLERESERVE_SEED_DB_PASSWORD` environment variable.
 
 ```powershell
+$env:PICKLERESERVE_ENV = 'test'
 php tests/seed_admin_demo.php --confirm-disposable "$env:LOCALAPPDATA\PickleReserve-TestEnvironment\MySQL-Data" pickle_admin_test 19363
 ```
 
