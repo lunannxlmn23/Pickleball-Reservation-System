@@ -1,0 +1,160 @@
+<?php
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+require_once __DIR__ . '/../admin/operations.php';
+require_once __DIR__ . '/../player/disputes.php';
+require_once __DIR__ . '/../owner/schedule_calendar.php';
+
+$data = realpath($argv[1] ?? '');
+if (!$data || basename($data) !== 'Data' || !preg_match('/^PickleReserve-Cancellation-[a-f0-9]{32}$/', basename(dirname($data)))
+    || realpath(dirname(dirname($data))) !== realpath(sys_get_temp_dir())) {
+    throw new RuntimeException('Expected the dedicated validation directory.');
+}
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$db = new mysqli('127.0.0.1', 'root', '', 'pickle_cancel_validation', 19363);
+$db->set_charset('utf8mb4');
+$db->query("SET SESSION time_zone = '+00:00'");
+$server = $db->query('SELECT @@datadir AS dir, VERSION() AS version, @@bind_address AS bind_address')->fetch_assoc();
+if (realpath($server['dir']) !== $data || $server['version'] !== '8.0.45' || $server['bind_address'] !== '127.0.0.1') {
+    throw new RuntimeException('Unexpected instance identity.');
+}
+
+$checks = 0;
+function verify(bool $condition, string $message): void
+{
+    global $checks;
+    if (!$condition) throw new RuntimeException($message);
+    ++$checks;
+}
+
+function blocked(int $status, callable $run): void
+{
+    try {
+        $run();
+    } catch (AdminError|PlayerError $error) {
+        verify($error->getCode() === $status, $error->getMessage());
+        return;
+    }
+    throw new RuntimeException("Expected $status.");
+}
+
+function action(mysqli $db, int $admin, string $action, array $payload): void
+{
+    $count = (int) adminRows($db, 'SELECT COUNT(*) AS total FROM audit_logs WHERE actor_id = ? AND action_name = ?', [$admin, $action])[0]['total'];
+    $_POST = ['action' => $action] + $payload;
+    adminExecuteAction($db, $admin);
+    $rows = adminRows($db, 'SELECT details FROM audit_logs WHERE actor_id = ? AND action_name = ? ORDER BY log_id DESC', [$admin, $action]);
+    verify(count($rows) === $count + 1 && trim(json_decode($rows[0]['details'], true)['reason']) !== '', "$action must audit a reason.");
+}
+
+$accounts = array_column(adminRows($db, "SELECT id, username FROM users WHERE username LIKE 'pr_demo_%'"), 'id', 'username');
+$admin = (int) $accounts['pr_demo_admin'];
+$owner = (int) $accounts['pr_demo_owner'];
+$player1 = (int) $accounts['pr_demo_player1'];
+$player2 = (int) $accounts['pr_demo_player2'];
+$facility = (int) adminRows($db, "SELECT facility_id FROM facilities WHERE facility_name = 'PickleReserve Synthetic Facility'")[0]['facility_id'];
+$bookings = array_column(adminRows($db, "SELECT reservation_id, booking_reference FROM reservations WHERE booking_reference LIKE 'PR-DEMO-%'"), 'reservation_id', 'booking_reference');
+
+$db->begin_transaction();
+try {
+    $end = '2026-01-01 10:00:00';
+    verify(playerSchemaCapabilities($db)['booking_ready'] && playerRules($db)['settings_available'],
+        'Player holds are enabled on the migrated schema.');
+    verify(!playerDisputeEligible('No-Show', false, $end, 48, '2026-01-01 09:59:59'), 'Window begins at slot end.');
+    verify(playerDisputeEligible('No-Show', false, $end, 48, $end), 'Opening instant is included.');
+    verify(playerDisputeEligible('Cancelled', true, $end, 48, '2026-01-03 10:00:00'), 'Closing instant is included.');
+    verify(!playerDisputeEligible('No-Show', false, $end, 48, '2026-01-03 10:00:01'), 'Outside window.');
+    verify(!playerDisputeEligible('Cancelled', false, $end, 48, $end), 'Cancellation must require a refund.');
+    verify(!playerDisputeEligible('Completed', true, $end, 48, $end), 'Completed cannot be disputed.');
+
+    $noShow = (int) $bookings['PR-DEMO-5'];
+    $evidence = null;
+    blocked(404, fn () => playerOpenDispute($db, $player2, $noShow, 'Wrong Player', $evidence));
+    playerOpenDispute($db, $player1, $noShow, 'Synthetic review request', $evidence);
+    blocked(409, fn () => playerOpenDispute($db, $player1, $noShow, 'Duplicate', $evidence));
+    $id = (int) adminRows($db, 'SELECT dispute_id FROM disputes WHERE reservation_id = ?', [$noShow])[0]['dispute_id'];
+    verify(adminDisputes($db, $id)['reservation_status'] === 'No-Show', 'Dispute details include the reservation.');
+    $db->execute_query("INSERT INTO payments (reservation_id, payment_method, amount, payment_status) VALUES (?, 'GCash', 20, 'Paid')", [$noShow]);
+    action($db, $admin, 'decide_dispute', ['id' => $id, 'decision' => 'overturn_no_show', 'reason' => 'Synthetic override']);
+    $overturned = adminDisputes($db, $id);
+    verify($overturned['reservation_status'] === 'Cancelled' && (int) $overturned['refund_required'] === 1, 'Overturn must flag a recorded payment.');
+    verify(userNotifications($db, $player1)['unread'] > 0 && userNotifications($db, $owner)['unread'] > 0, 'Both parties notified.');
+    blocked(409, fn () => action($db, $admin, 'decide_dispute', ['id' => $id, 'decision' => 'uphold', 'reason' => 'Repeated decision']));
+
+    blocked(400, fn () => action($db, $admin, 'suspend_listing', ['id' => $facility, 'reason' => '']));
+    action($db, $admin, 'suspend_listing', ['id' => $facility, 'reason' => 'Synthetic suspension']);
+    $status = array_column(adminRows($db, "SELECT booking_reference,reservation_status,refund_required FROM reservations
+        WHERE booking_reference IN ('PR-DEMO-1','PR-DEMO-2','PR-DEMO-3')"), null, 'booking_reference');
+    verify($status['PR-DEMO-1']['reservation_status'] === 'Cancelled' && !$status['PR-DEMO-1']['refund_required'], 'Held cancelled without refund.');
+    verify($status['PR-DEMO-3']['reservation_status'] === 'Cancelled' && $status['PR-DEMO-3']['refund_required'], 'Confirmed cancelled with refund.');
+    verify($status['PR-DEMO-2']['reservation_status'] === 'Pending', 'Pending remains under review.');
+    verify(adminFacility($db, $facility)['listing_status'] === 'Suspended', 'Facility ceases to be Active.');
+    action($db, $admin, 'reinstate_listing', ['id' => $facility, 'reason' => 'Synthetic reinstatement']);
+    verify(adminFacility($db, $facility)['listing_status'] === 'Active', 'Reinstatement restores publication.');
+    $db->execute_query("UPDATE facilities SET listing_status = 'Pending Approval' WHERE facility_id = ?", [$facility]);
+    try {
+        ownerPublishListing($db, $player1, $facility);
+        throw new RuntimeException('An unassigned Player cannot publish.');
+    } catch (OwnerError $error) {
+        verify($error->getCode() === 404, 'Unassigned user is denied publication.');
+    }
+    ownerPublishListing($db, $owner, $facility);
+    verify(adminFacility($db, $facility)['listing_status'] === 'Active', 'Verified Owner can publish a complete assigned facility.');
+    [$summary, $refunds] = adminPaymentsOverview($db, $facility);
+    verify($refunds['total'] === 2 && (int) $summary['verified'] === 2, 'Payments and refunds aggregate by facility.');
+
+    action($db, $admin, 'suspend_user', ['id' => $player2, 'reason' => 'Synthetic restriction']);
+    $_SESSION['user_id'] = $player2;
+    startAuthSession();
+    $_SESSION['user_id'] = $player2;
+    blocked(403, fn () => playerId($db));
+    action($db, $admin, 'reactivate_user', ['id' => $player2, 'reason' => 'Synthetic reactivation']);
+    verify(playerId($db) === $player2, 'Reactivated Player regains access.');
+    blocked(409, fn () => action($db, $admin, 'suspend_user', ['id' => $admin, 'reason' => 'Self']));
+
+    $db->execute_query("INSERT INTO owner_applications (user_id) VALUES (?)", [$player2]);
+    $draft = (int) $db->insert_id;
+    verify(!adminApplications($db, $draft)['rows'], 'Incomplete submissions are hidden.');
+    blocked(404, fn () => action($db, $admin, 'approve_application', ['id' => $draft]));
+    $db->execute_query("UPDATE owner_applications SET business_name = 'Synthetic', business_type = 'individual',
+        business_address = 'Synthetic', contact_number = '5550100' WHERE application_id = ?", [$draft]);
+    foreach (['business','facility'] as $type) {
+        $db->execute_query('INSERT INTO owner_application_documents (application_id,document_type,storage_key) VALUES (?,?,?)',
+            [$draft, $type, 'owner-applications/' . str_repeat($type === 'business' ? 'a' : 'b', 64) . '.pdf']);
+    }
+    verify(count(adminApplications($db, $draft)['rows']) === 1, 'Complete submission is visible.');
+    blocked(400, fn () => action($db, $admin, 'reject_application', ['id' => $draft, 'reason' => ' ']));
+    action($db, $admin, 'reject_application', ['id' => $draft, 'reason' => 'Synthetic rejection']);
+    verify(adminApplications($db, $draft)['rows'][0]['rejection_reason'] === 'Synthetic rejection', 'Applicant reason is retained.');
+    $db->execute_query("UPDATE owner_applications SET application_status = 'pending' WHERE application_id = ?", [$draft]);
+    action($db, $admin, 'approve_application', ['id' => $draft]);
+    verify(adminApplications($db, $draft)['rows'][0]['application_status'] === 'approved', 'Resubmission may be approved.');
+
+    $assignment = (int) adminRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE facility_id = ? AND owner_id = ?', [$facility, $owner])[0]['facility_owner_id'];
+    action($db, $admin, 'deactivate_assignment', ['id' => $assignment, 'facility_id' => $facility, 'reason' => 'Correct assignment']);
+    action($db, $admin, 'assign_owner', ['id' => $facility, 'owner_id' => $owner, 'reason' => 'Restore assignment']);
+    action($db, $admin, 'edit_profile', ['id' => $admin, 'fullname' => 'Synthetic Administrator', 'username' => 'pr_demo_admin', 'email' => 'pr_demo_admin@example.test']);
+    action($db, $admin, 'change_password', ['id' => $player1, 'current_password' => 'PickleDemo-Admin-04!',
+        'new_password' => 'Synthetic-Temp-Password', 'confirm_password' => 'Synthetic-Temp-Password']);
+    verify(password_verify('Synthetic-Temp-Password', adminRows($db, 'SELECT password FROM users WHERE id = ?', [$admin])[0]['password']),
+        'Only the signed-in Admin can change their password.');
+
+    $rules = adminSettings($db);
+    foreach (ADMIN_RULE_LIMITS as $key => [$min, $max]) {
+        blocked(400, fn () => adminRuleValues(array_replace($rules, [$key => $min - 1])));
+        blocked(400, fn () => adminRuleValues(array_replace($rules, [$key => $max + 1])));
+    }
+    blocked(400, fn () => adminRuleValues(array_replace($rules, ['deposit_min_percent' => '40', 'default_deposit_percent' => '30'])));
+    action($db, $admin, 'save_platform_settings', array_replace($rules, ['dispute_window_hours' => '36']));
+    verify(adminSettings($db)['dispute_window_hours'] === '36', 'A valid rule update persists.');
+    verify((int) adminRows($db, 'SELECT dispute_window_snapshot FROM reservations WHERE reservation_id = ?', [$noShow])[0]['dispute_window_snapshot'] === 48,
+        'Existing booking snapshots stay unchanged.');
+    $_GET = ['actor' => (string) $admin, 'operation' => 'decide_dispute'];
+    verify(adminAuditPage($db)['total'] === 1, 'Audit filters match actor and action.');
+    echo "$checks MySQL Phase 3 assertions passed.\n";
+} finally {
+    $db->rollback();
+}

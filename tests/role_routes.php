@@ -44,6 +44,7 @@ $routes = [
     'admin/dashboard.php' => ['GET', ['admin'], 200],
     'admin/actions.php' => ['POST', ['admin'], 403], // Missing CSRF after the role check.
     'admin/application_document.php' => ['GET', ['admin'], 400],
+    'admin/dispute_file.php' => ['GET', ['admin'], 400],
     'owner/dashboard.php' => ['GET', ['owner'], 200],
     'owner/actions.php' => ['POST', ['owner'], 403], // Missing CSRF after the role check.
     'owner/payment_receipt.php' => ['GET', ['owner'], 404],
@@ -53,8 +54,9 @@ $routes = [
     'player/actions.php' => ['POST', ['player'], 503], // Fixture advertises no booking migrations.
 ];
 $helpers = ['admin/admin_data.php', 'owner/owner_data.php', 'player/player_data.php',
-    'owner/schedule_calendar.php', 'owner/court_operations.php', 'owner/reservation_operations.php', 'owner/owner_controls.php'];
-$files = [...array_keys($routes), ...$helpers, 'auth.php', 'assets/dashboard_layout.php', 'assets/icons.php'];
+    'owner/schedule_calendar.php', 'owner/court_operations.php', 'owner/reservation_operations.php', 'owner/owner_controls.php',
+    'player/disputes.php', 'admin/operations.php', 'admin/operation_views.php'];
+$files = [...array_keys($routes), ...$helpers, 'auth.php', 'notifications.php', 'assets/dashboard_layout.php', 'assets/icons.php'];
 verify(mkdir($copy, 0700), 'Could not create fixture directory.');
 try {
     foreach (['admin', 'owner', 'player', 'assets'] as $dir) {
@@ -84,6 +86,17 @@ PHP);
     foreach (['reservations', 'courts', 'schedule', 'schedules'] as $view) {
         request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => $view]], 404);
     }
+    foreach (['applications', 'listings', 'users', 'disputes', 'payments', 'platform_rules', 'audit_log', 'settings', 'reports'] as $view) {
+        foreach ([null, 'owner', 'player'] as $role) {
+            request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
+        }
+    }
+    request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 404);
+    foreach (['admin', 'owner', 'player'] as $role) {
+        request("$role/dashboard.php", ['role' => $role, 'suspended' => true], 403);
+    }
+    request('player/actions.php', ['role' => 'player', 'method' => 'POST', 'suspended' => true,
+        'post' => ['action' => 'create_hold', 'csrf_token' => 'fixture-token', 'schedule_id' => '13']], 403);
     foreach (['courts', 'schedules', 'reservations', 'refunds_due', 'settings', 'earnings'] as $view) {
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 11]], 200);
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 21]], 404);

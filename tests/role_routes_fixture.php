@@ -47,7 +47,8 @@ class mysqli
         if (str_contains($sql, 'FROM users WHERE id = ?')) {
             $role = $fixture['db_role'] ?? $fixture['role'];
             if ((!str_contains($sql, "role = 'owner'") || $role === 'owner')
-                && (!str_contains($sql, "role = 'player'") || $role === 'player')) {
+                && (!str_contains($sql, "role = 'player'") || $role === 'player')
+                && (!str_contains($sql, 'account_status') || !($fixture['suspended'] ?? false))) {
                 $rows = [['role' => $role, 'id' => $args[0], 'fullname' => 'Synthetic User']];
             }
         } elseif (str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
@@ -94,6 +95,10 @@ class mysqli
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
             $this->assertScope($sql, $args, 0);
+        } elseif (str_contains($sql, 'FROM notifications') && str_contains($sql, 'COUNT(*)')) {
+            $rows = [['total' => 0]];
+        } elseif (str_contains($sql, 'AS disputes') && str_contains($sql, 'AS players')) {
+            $rows = [array_fill_keys(['pending','live','players','disputes'], 0)];
         } elseif (str_contains($sql, 'AS active_reservations')) {
             $rows = [array_fill_keys(['reservations', 'active_reservations', 'users', 'active_courts', 'courts'], 0)];
         } elseif (str_contains($sql, 'information_schema.COLUMNS') && ($fixture['booking_ready'] ?? false)) {
@@ -117,6 +122,9 @@ class mysqli
         } elseif (!str_starts_with($sql, 'SET SESSION time_zone')
             && !str_contains($sql, 'information_schema.COLUMNS')
             && !str_contains($sql, 'FROM platform_settings')
+            && !str_contains($sql, 'FROM notifications')
+            && !str_contains($sql, 'FROM owner_applications a JOIN users u')
+            && !str_contains($sql, 'FROM disputes d JOIN reservations')
             && !str_contains($sql, 'FROM court_weekly_hours h')
             && !str_contains($sql, 'FROM court_date_hours h')
             && !str_contains($sql, 'FROM facilities f JOIN barangays b')
