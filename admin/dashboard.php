@@ -924,7 +924,7 @@ try {
                             <div class="facility-review-bar">
                                 <p class="pr-small"><?= h($facility['facility_type']) ?> · <?= h($facility['barangay_name']) ?></p>
                                 <p><?= h($facility['address']) ?></p>
-                                <?php if (in_array($facility['listing_status'], ['Active', 'Suspended'], true)): ?>
+                                <?php if (in_array($facility['listing_status'], ['Active', 'Suspended', 'Rejected'], true)): ?>
                                     <?php $suspend = $facility['listing_status'] === 'Active'; ?>
                                     <?php adminForm($suspend ? 'suspend_listing' : 'reinstate_listing', $facilityId); ?>
                                         <?php adminReason(); ?>

@@ -63,7 +63,8 @@ function adminModerateListing(mysqli $db, int $admin, int $facility, string $act
 {
     $listing = adminFacility($db, $facility, true);
     $suspend = $action === 'suspend_listing';
-    if ($listing['listing_status'] !== ($suspend ? 'Active' : 'Suspended')) {
+    $allowed = $suspend ? ['Active'] : ['Suspended', 'Rejected'];
+    if (!in_array($listing['listing_status'], $allowed, true)) {
         throw new AdminError('The listing is no longer in the required state.', 409);
     }
     $db->execute_query('UPDATE facilities SET listing_status = ? WHERE facility_id = ?',

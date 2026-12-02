@@ -736,7 +736,7 @@ try {
                 <section class="pr-card">
                     <div class="pr-card-head"><h2 class="pr-card-title">Facilities and attendance settings</h2></div>
                     <div class="pr-card-body">
-                        <?php if (in_array($facility['listing_status'], ['Pending Approval', 'Rejected'], true)): ?>
+                        <?php if (ownerCanPublishListing($facility['listing_status'])): ?>
                             <form method="post" action="actions.php" data-owner-action>
                                 <?php ownerActionFields('publish_listing', 'facility_id', $facilityId); ?>
                                 <button class="pr-btn pr-btn--primary" type="submit">Publish facility</button>

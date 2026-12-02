@@ -103,6 +103,16 @@ try {
     }
     ownerPublishListing($db, $owner, $facility);
     verify(adminFacility($db, $facility)['listing_status'] === 'Active', 'Verified Owner can publish a complete assigned facility.');
+    $db->execute_query("UPDATE facilities SET listing_status = 'Rejected' WHERE facility_id = ?", [$facility]);
+    try {
+        ownerPublishListing($db, $owner, $facility);
+        throw new RuntimeException('Owner cannot self-publish a rejected listing.');
+    } catch (OwnerError $error) {
+        verify($error->getCode() === 409 && str_contains($error->getMessage(), 'Admin must reinstate')
+            && adminFacility($db, $facility)['listing_status'] === 'Rejected', 'Rejected listing stays unpublished.');
+    }
+    action($db, $admin, 'reinstate_listing', ['id' => $facility, 'reason' => 'Synthetic rejected listing review']);
+    verify(adminFacility($db, $facility)['listing_status'] === 'Active', 'Admin can reinstate a rejected listing.');
     [$summary, $refunds] = adminPaymentsOverview($db, $facility);
     verify($refunds['total'] === 2 && (int) $summary['verified'] === 2, 'Payments and refunds aggregate by facility.');
 

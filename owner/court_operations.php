@@ -118,10 +118,19 @@ function ownerSaveGrace(mysqli $db, int $ownerId, int $facilityId): array
     return ['facility' => $facilityId, 'message' => 'No-show grace period saved.'];
 }
 
+function ownerCanPublishListing(string $status): bool
+{
+    // Pending Approval is also the initial state for a new facility.
+    return $status === 'Pending Approval';
+}
+
 function ownerPublishListing(mysqli $db, int $ownerId, int $facilityId): array
 {
     $facility = ownerLockFacility($db, $ownerId, $facilityId);
-    if (!in_array($facility['listing_status'], ['Pending Approval', 'Rejected'], true)) {
+    if (!ownerCanPublishListing($facility['listing_status'])) {
+        if ($facility['listing_status'] === 'Rejected' || $facility['listing_status'] === 'Suspended') {
+            throw new OwnerError('An Admin must reinstate this listing.', 409);
+        }
         throw new OwnerError('This listing cannot be published from its current status.', 409);
     }
     $verified = ownerRows($db, "SELECT application_id FROM owner_applications WHERE user_id = ? AND application_status = 'approved' FOR UPDATE",
