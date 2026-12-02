@@ -22,7 +22,7 @@ runAuthPost(static function (): void {
 
 
 
-    $stmt = $conn->prepare('SELECT id, username, fullname, password, role
+    $stmt = $conn->prepare('SELECT id, username, fullname, password, role, account_status
                             FROM users
                             WHERE username = ?
                             LIMIT 1');
@@ -53,6 +53,9 @@ runAuthPost(static function (): void {
 
     if (!$validPassword) {
         authResponse(401, false, 'Invalid username or password');
+    }
+    if ($user['account_status'] !== 'Active') {
+        authResponse(403, false, 'This account is suspended.');
     }
 
     $role = $user['role'];

@@ -27,6 +27,7 @@ runAuthPost(static function (): void {
             'save_date_hours' => ['court_id', 'local_date', 'opens', 'closes'],
             'remove_date_hours' => ['court_id', 'local_date'],
             'save_no_show_grace' => ['facility_id', 'grace_minutes'],
+            'publish_listing' => ['facility_id'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
         if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields])) {
@@ -59,6 +60,7 @@ runAuthPost(static function (): void {
                 'create_court', 'edit_court' => ownerSaveCourt($db, $ownerId, $action, $id),
                 'save_weekly_hours', 'save_date_hours', 'remove_date_hours' => ownerSaveCalendar($db, $ownerId, $action, $id),
                 'save_no_show_grace' => ownerSaveGrace($db, $ownerId, $id),
+                'publish_listing' => ownerPublishListing($db, $ownerId, $id),
                 'create_schedule', 'block_schedule', 'reopen_schedule' => ownerChangeSchedule($db, $ownerId, $action, $id, $start, $reason),
                 default => ownerReservationChange($db, $ownerId, $action, $id, $reason),
             };
@@ -80,6 +82,7 @@ runAuthPost(static function (): void {
             'record_refund' => 'refunds_due',
             'create_court', 'edit_court' => 'courts',
             'save_no_show_grace' => 'settings',
+            'publish_listing' => 'settings',
             default => in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules',
         };
         $redirect = 'dashboard.php?' . http_build_query($context);

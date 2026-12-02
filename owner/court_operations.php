@@ -113,7 +113,32 @@ function ownerSaveGrace(mysqli $db, int $ownerId, int $facilityId): array
     if ($minutes === false) {
         throw new OwnerError('Enter a grace period from 0 to 1440 minutes.', 400);
     }
-    $db->execute_query('UPDATE facilities SET no_show_grace_minutes = ? WHERE facility_id = ?', [$minutes, $facilityId]);
+    $db->execute_query('UPDATE facilities SET no_show_grace_minutes = ?, no_show_grace_override = TRUE WHERE facility_id = ?', [$minutes, $facilityId]);
     ownerAudit($db, $ownerId, 'save_no_show_grace', 'facility', $facilityId, ['minutes' => $minutes]);
     return ['facility' => $facilityId, 'message' => 'No-show grace period saved.'];
+}
+
+function ownerPublishListing(mysqli $db, int $ownerId, int $facilityId): array
+{
+    $facility = ownerLockFacility($db, $ownerId, $facilityId);
+    if (!in_array($facility['listing_status'], ['Pending Approval', 'Rejected'], true)) {
+        throw new OwnerError('This listing cannot be published from its current status.', 409);
+    }
+    $verified = ownerRows($db, "SELECT application_id FROM owner_applications WHERE user_id = ? AND application_status = 'approved' FOR UPDATE",
+        [$ownerId]);
+    $profile = ownerRows($db, "SELECT f.facility_id FROM facilities f JOIN barangays b ON b.barangay_id = f.barangay_id
+        WHERE f.facility_id = ? AND CHAR_LENGTH(TRIM(f.facility_name)) > 0 AND CHAR_LENGTH(TRIM(f.address)) > 0
+        AND EXISTS (SELECT 1 FROM courts c WHERE c.facility_id = f.facility_id AND c.court_status = 'Active')", [$facilityId]);
+    if (!$verified || !$profile) {
+        throw new OwnerError('An approved Owner application, facility name, address, barangay and active court are required.', 409);
+    }
+    $db->execute_query("UPDATE facilities SET listing_status = 'Active' WHERE facility_id = ?", [$facilityId]);
+    $courts = ownerRows($db, "SELECT court_id, facility_id, court_status, weekly_hours_configured FROM courts
+        WHERE facility_id = ? AND court_status = 'Active' ORDER BY court_id FOR UPDATE", [$facilityId]);
+    foreach ($courts as $court) {
+        ownerGenerateCalendar($db, $court + ['listing_status' => 'Active']);
+    }
+    ownerAudit($db, $ownerId, 'publish_listing', 'facility', $facilityId,
+        ['reason' => 'Verified Owner published a complete listing', 'previous_status' => $facility['listing_status']]);
+    return ['facility' => $facilityId, 'message' => 'Facility published.'];
 }

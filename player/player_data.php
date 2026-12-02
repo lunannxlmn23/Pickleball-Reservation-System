@@ -45,7 +45,7 @@ function playerId(mysqli $db): int
     if ($id === false) {
         throw new PlayerError('Sign in to view your bookings.', 401);
     }
-    $account = $db->execute_query("SELECT id FROM users WHERE id = ? AND role = 'player'", [$id])->fetch_assoc();
+    $account = $db->execute_query("SELECT id FROM users WHERE id = ? AND role = 'player' AND account_status = 'Active'", [$id])->fetch_assoc();
     if (!$account) {
         throw new PlayerError('Player access is required.', 403);
     }
@@ -67,7 +67,7 @@ function playerSchemaCapabilities(mysqli $db): array
     $rows = $db->query("SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
-            AND TABLE_NAME IN ('reservations', 'courts', 'court_schedules', 'platform_settings')")->fetch_all(MYSQLI_ASSOC);
+            AND TABLE_NAME IN ('reservations', 'courts', 'court_schedules', 'platform_settings', 'disputes')")->fetch_all(MYSQLI_ASSOC);
     $columns = [];
     foreach ($rows as $row) {
         $columns[$row['TABLE_NAME']][$row['COLUMN_NAME']] = $row['COLUMN_TYPE'];
@@ -110,6 +110,9 @@ function playerRules(mysqli $db, ?array $schema = null): array
         'deposit_max_percent' => (int) ($settings['deposit_max_percent'] ?? 100),
         'default_deposit_percent' => (int) ($settings['default_deposit_percent'] ?? 20),
         'cancellation_window_hours' => (int) ($settings['cancellation_window_hours'] ?? 24),
+        'default_no_show_grace_minutes' => (int) ($settings['default_no_show_grace_minutes'] ?? 15),
+        'dispute_window_hours' => (int) ($settings['dispute_window_hours'] ?? 48),
+        'overdue_refund_days' => (int) ($settings['overdue_refund_days'] ?? 7),
         'settings_available' => $settingsAvailable,
     ];
     if ($rules['slot_hold_minutes'] < 1 || $rules['slot_hold_minutes'] > 60

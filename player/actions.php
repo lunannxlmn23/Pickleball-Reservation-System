@@ -1,6 +1,6 @@
 <?php
 
-require_once __DIR__ . '/player_data.php';
+require_once __DIR__ . '/disputes.php';
 requireRouteRole('player', __FILE__, true);
 require_once __DIR__ . '/../private_storage.php';
 
@@ -24,6 +24,9 @@ function playerCreateHold(mysqli $db, int $player, int $scheduleId): array
     $courtId = (int) $target['court_id'];
 
     $db->execute_query('SELECT facility_id FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])->fetch_assoc();
+    if (!$db->execute_query("SELECT id FROM users WHERE id = ? AND role = 'player' AND account_status = 'Active' FOR UPDATE", [$player])->fetch_assoc()) {
+        throw new PlayerError('Player access is required.', 403);
+    }
     $facility = $db->execute_query("SELECT listing_status FROM facilities WHERE facility_id = ?", [$facilityId])->fetch_assoc();
     $schema = playerSchemaCapabilities($db);
     $depositColumn = playerHasColumn($schema, 'courts', 'deposit_percent') ? 'deposit_percent' : 'NULL';
@@ -72,11 +75,20 @@ function playerCreateHold(mysqli $db, int $player, int $scheduleId): array
     $reference = 'PR-' . strtoupper(bin2hex(random_bytes(8)));
     $terms = 'Manual Owner payment verification. Deposit ' . $depositPercent . '%; proposed free-cancellation window: '
         . $rules['cancellation_window_hours'] . ' hours; confirm final cancellation policy before production.';
+    $snapshot = playerHasColumn($schema, 'reservations', 'dispute_window_snapshot');
+    $columns = $snapshot ? ', no_show_grace_snapshot, dispute_window_snapshot, overdue_refund_days_snapshot' : '';
+    $values = [$reference, $scheduleId, $player, $rate, $expires, $rate, $depositPercent, $deposit, $terms];
+    if ($snapshot) {
+        $grace = $db->execute_query('SELECT no_show_grace_minutes, no_show_grace_override FROM facilities WHERE facility_id = ?',
+            [$facilityId])->fetch_assoc();
+        array_push($values, $grace['no_show_grace_override'] ? (int) $grace['no_show_grace_minutes'] : $rules['default_no_show_grace_minutes'],
+            $rules['dispute_window_hours'], $rules['overdue_refund_days']);
+    }
+    $parameters = $snapshot ? ', ?, ?, ?' : '';
     $db->execute_query("INSERT INTO reservations
         (booking_reference, schedule_id, player_id, reservation_status, agreed_amount, hold_expires_at,
-         hourly_rate_snapshot, deposit_percent_snapshot, deposit_amount_snapshot, cancellation_policy_snapshot)
-        VALUES (?, ?, ?, 'Held', ?, ?, ?, ?, ?, ?)",
-        [$reference, $scheduleId, $player, $rate, $expires, $rate, $depositPercent, $deposit, $terms]);
+         hourly_rate_snapshot, deposit_percent_snapshot, deposit_amount_snapshot, cancellation_policy_snapshot$columns)
+        VALUES (?, ?, ?, 'Held', ?, ?, ?, ?, ?, ?$parameters)", $values);
     $reservationId = (int) $db->insert_id;
     playerReservationAudit($db, $player, 'create_hold', $reservationId, null, 'Held');
     return ['reservation_id' => $reservationId, 'booking_reference' => $reference,
@@ -133,6 +145,33 @@ runAuthPost(static function (): void {
         $db = playerDb();
         $player = playerId($db);
         $schema = playerSchemaCapabilities($db);
+        if (postString('action') === 'open_dispute') {
+            if (!is_string($_SESSION['csrf_token'] ?? null) || !hash_equals($_SESSION['csrf_token'], postString('csrf_token'))) {
+                throw new PlayerError('Invalid request token.', 403);
+            }
+            if (!playerDisputesAvailable($schema)) {
+                throw new PlayerError('Disputes are temporarily unavailable.', 503);
+            }
+            $id = playerInteger($_POST['reservation_id'] ?? null);
+            if ($id === null || array_diff(array_keys($_POST), ['action', 'reservation_id', 'csrf_token', 'reason'])
+                || array_diff(array_keys($_FILES), ['evidence'])) {
+                throw new PlayerError('Invalid dispute request.', 400);
+            }
+            $db->begin_transaction();
+            try {
+                playerOpenDispute($db, $player, $id, trim(postString('reason')), $storedReceipt);
+                $db->commit();
+                $storedReceipt = null;
+            } catch (Throwable $error) {
+                $db->rollback();
+                if ($storedReceipt !== null) {
+                    removePrivateStoredFile($storedReceipt);
+                    $storedReceipt = null;
+                }
+                throw $error;
+            }
+            authResponse(200, true, 'Dispute submitted.', ['redirect' => 'dashboard.php#bookings']);
+        }
         $rules = playerRules($db, $schema);
         if (!$schema['booking_ready'] || !$rules['settings_available']) {
             throw new PlayerError('New bookings are temporarily unavailable while the booking database setup is completed.', 503);

@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/schedule_calendar.php';
 require_once __DIR__ . '/owner_controls.php';
+require_once __DIR__ . '/../notifications.php';
 requireRouteRole('owner', __FILE__);
 require_once __DIR__ . '/../assets/dashboard_layout.php';
 
@@ -79,6 +80,7 @@ try {
     $ownerId = ownerSessionId();
     $db = ownerDb();
     $account = ownerAccount($db, $ownerId);
+    $notifications = userNotifications($db, $ownerId);
     $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
     if (array_diff(array_keys($_GET), ['view', 'facility', 'court', 'date', 'schedule_page', 'reservation_page', 'reservation_status'])) {
@@ -313,6 +315,7 @@ try {
                 <p class="pr-page-subtitle">Manage assigned facilities, one-hour court schedules, and booking verifications.</p>
             </div>
         </div>
+        <?php if (isset($notifications)) notificationBell($notifications); ?>
 
         <?php if ($error): ?>
             <div class="pr-notice pr-notice--error" role="alert">
@@ -647,7 +650,7 @@ try {
                                             <?php $resultActions = array_filter([
                                                 'check_in' => 'Check in', 'mark_completed' => 'Mark Completed', 'mark_no_show' => 'Mark No-show',
                                             ], fn ($action) => ownerResultAllowed($action, $booking['reservation_status'], $booking['check_in'],
-                                                $booking['start_time'], $grace, $nowUtc), ARRAY_FILTER_USE_KEY); ?>
+                                                $booking['start_time'], (int) ($booking['no_show_grace_snapshot'] ?? $grace), $nowUtc), ARRAY_FILTER_USE_KEY); ?>
                                             <?php if (in_array($booking['reservation_status'], ['Pending', 'Held'], true)): ?>
                                                 <?php
                                                 $free = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] === 0.0;
@@ -733,6 +736,12 @@ try {
                 <section class="pr-card">
                     <div class="pr-card-head"><h2 class="pr-card-title">Facilities and attendance settings</h2></div>
                     <div class="pr-card-body">
+                        <?php if (in_array($facility['listing_status'], ['Pending Approval', 'Rejected'], true)): ?>
+                            <form method="post" action="actions.php" data-owner-action>
+                                <?php ownerActionFields('publish_listing', 'facility_id', $facilityId); ?>
+                                <button class="pr-btn pr-btn--primary" type="submit">Publish facility</button>
+                            </form>
+                        <?php endif; ?>
                         <form method="post" action="actions.php" class="toolbar-row" data-owner-action>
                             <?php ownerActionFields('save_no_show_grace', 'facility_id', $facilityId); ?>
                             <label class="pr-field"><span>No-show grace period after slot start (minutes)</span>

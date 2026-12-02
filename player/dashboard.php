@@ -1,6 +1,7 @@
 <?php
 
-require_once __DIR__ . '/player_data.php';
+require_once __DIR__ . '/disputes.php';
+require_once __DIR__ . '/../notifications.php';
 requireRouteRole('player', __FILE__);
 require_once __DIR__ . '/../private_storage.php';
 require_once __DIR__ . '/../assets/dashboard_layout.php';
@@ -59,6 +60,8 @@ try {
     $rules = playerRules($db, $schema);
     $bookingReady = $schema['booking_ready'] && $rules['settings_available'];
     $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
+    $notifications = userNotifications($db, $player);
+    $disputes = playerDisputesAvailable($schema) ? playerDisputeRows($db, $player) : [];
     $slots = playerAvailableSlots($db, $search, $date, $schema);
     $bookings = playerReservations($db, $player, $schema);
 } catch (PlayerError $exception) {
@@ -278,6 +281,7 @@ try {
                 </p>
             </div>
         </div>
+        <?php if (isset($notifications)) notificationBell($notifications); ?>
 
         <?php if ($error): ?>
             <div class="pr-notice pr-notice--error" role="alert">
@@ -464,6 +468,23 @@ try {
                                             <?= pr_icon('check-circle', 'pr-icon pr-icon--sm') ?>
                                             <span>Deposit verified and recorded. Payment status: applied according to the current manual process.</span>
                                         </div>
+                                    <?php endif; ?>
+                                    <?php $dispute = $disputes[$booking['reservation_id']] ?? null; ?>
+                                    <?php if ($dispute && $dispute['dispute_id'] !== null): ?>
+                                        <p>Dispute: <?= playerEscape($dispute['decision'] === null ? 'Open' : str_replace('_', ' ', $dispute['decision'])) ?></p>
+                                        <?php if ($dispute['decision_reason'] !== null): ?><p><?= playerEscape($dispute['decision_reason']) ?></p><?php endif; ?>
+                                    <?php elseif ($dispute && playerDisputeEligible($dispute['reservation_status'],
+                                        (bool) $dispute['refund_required'] && $dispute['refund_done_at'] === null,
+                                        $dispute['end_time'], (int) ($dispute['dispute_window_snapshot'] ?? 48), gmdate('Y-m-d H:i:s'))): ?>
+                                        <form method="post" action="actions.php" enctype="multipart/form-data" data-player-action>
+                                            <input type="hidden" name="action" value="open_dispute">
+                                            <input type="hidden" name="csrf_token" value="<?= playerEscape($_SESSION['csrf_token']) ?>">
+                                            <input type="hidden" name="reservation_id" value="<?= (int) $booking['reservation_id'] ?>">
+                                            <label class="pr-field"><span>Dispute reason</span><textarea class="pr-textarea" name="reason" maxlength="500" required></textarea></label>
+                                            <label class="pr-field"><span>Optional evidence (JPG, PNG, or PDF)</span>
+                                                <input class="pr-input" type="file" name="evidence" accept="image/jpeg,image/png,application/pdf"></label>
+                                            <button class="pr-btn pr-btn--secondary" type="submit">Open dispute</button>
+                                        </form>
                                     <?php endif; ?>
                                 </article>
                             <?php endforeach; ?>

@@ -62,7 +62,7 @@ function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reserv
 function ownerRecordRefund(mysqli $db, int $ownerId, int $reservationId, string $reference): string
 {
     $db->execute_query("UPDATE reservations SET refund_done_at = UTC_TIMESTAMP(), refund_done_by = ?, refund_reference = ?
-        WHERE reservation_id = ? AND reservation_status = 'Cancelled' AND refund_required = 1 AND refund_done_at IS NULL",
+        WHERE reservation_id = ? AND refund_required = 1 AND refund_done_at IS NULL",
         [$ownerId, $reference, $reservationId]);
     if ($db->affected_rows !== 1) {
         throw new OwnerError('This reservation has no outstanding refund to record.', 409);
@@ -80,7 +80,7 @@ function ownerRefundsDue(mysqli $db, int $ownerId, int $facilityId, int $page): 
         JOIN users u ON u.id = r.player_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'
-          AND r.reservation_status = 'Cancelled' AND r.refund_required = 1 AND r.refund_done_at IS NULL";
+          AND r.refund_required = 1 AND r.refund_done_at IS NULL";
     return ownerPage($db, $from, 'r.reservation_id, r.booking_reference, u.fullname, c.court_name,
         r.cancelled_at, p.amount, p.payment_status', 'r.cancelled_at DESC, r.reservation_id DESC',
         [$ownerId, $facilityId], $page);

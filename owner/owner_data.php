@@ -23,6 +23,11 @@ function ownerSessionId(): int
     if ($id === null) {
         throw new OwnerError('Sign in to view assigned facilities.', 401);
     }
+    $script = basename($_SERVER['SCRIPT_FILENAME'] ?? '');
+    if (isset(OWNER_ROUTE_EXCEPTIONS[$script]) && !ownerRows(ownerDb(),
+        "SELECT id FROM users WHERE id = ? AND account_status = 'Active'", [$id])) {
+        throw new OwnerError('This account is suspended.', 403);
+    }
     return $id;
 }
 
@@ -34,11 +39,15 @@ function ownerApplicationCanSubmit(?string $role, ?string $status): bool
 
 function ownerDb(): mysqli
 {
+    static $db = null;
+    if ($db !== null) {
+        return $db;
+    }
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
     require __DIR__ . '/../config.php';
     $conn->set_charset('utf8mb4');
     $conn->query("SET SESSION time_zone = '+00:00'");
-    return $conn;
+    return $db = $conn;
 }
 
 function ownerRows(mysqli $db, string $sql, array $params): array
@@ -63,7 +72,7 @@ function ownerMoneyCompare(string $left, string $right): ?int
 
 function ownerAccount(mysqli $db, int $ownerId, bool $lock = false): array
 {
-    $account = ownerRows($db, "SELECT fullname FROM users WHERE id = ? AND role = 'owner'"
+    $account = ownerRows($db, "SELECT fullname FROM users WHERE id = ? AND role = 'owner' AND account_status = 'Active'"
         . ($lock ? ' FOR UPDATE' : ''), [$ownerId])[0] ?? null;
     if ($account === null) {
         throw new OwnerError('Owner access is required.', 403);
@@ -140,7 +149,7 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
     return ownerPage($db, $from,
         'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
         r.deposit_amount_snapshot, r.hold_expires_at, r.rejection_reason,
-        r.cancellation_reason, r.cancelled_at, r.refund_required, r.refund_done_at,
+        r.cancellation_reason, r.cancelled_at, r.refund_required, r.refund_done_at, r.no_show_grace_snapshot,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
         p.receipt_path, p.submitted_at,
@@ -213,7 +222,7 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     $schedule = ownerRows($db, 'SELECT schedule_id, start_time FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
         [$scheduleId, $courtId])[0] ?? null;
     $reservation = ownerRows($db, 'SELECT reservation_id, reservation_status, agreed_amount,
-        hold_expires_at, deposit_amount_snapshot FROM reservations
+        hold_expires_at, deposit_amount_snapshot, no_show_grace_snapshot FROM reservations
         WHERE reservation_id = ? AND schedule_id = ? FOR UPDATE', [$reservationId, $scheduleId])[0] ?? null;
     if ($facility === null || $court === null || $schedule === null || $reservation === null
         || ($assignment['assignment_status'] ?? null) !== 'Active') {
@@ -223,7 +232,8 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
         return ['facility' => $facilityId, 'message' => ownerCancelReservation($db, $ownerId, $reservation, $schedule['start_time'], $reason)];
     }
     if (in_array($action, ['check_in', 'mark_completed', 'mark_no_show'], true)) {
-        $message = ownerMarkResult($db, $ownerId, $action, $reservation, $schedule['start_time'], (int) $facility['no_show_grace_minutes']);
+        $message = ownerMarkResult($db, $ownerId, $action, $reservation, $schedule['start_time'],
+            (int) ($reservation['no_show_grace_snapshot'] ?? $facility['no_show_grace_minutes']));
         return ['facility' => $facilityId, 'message' => $message];
     }
     if ($action === 'record_refund') {
@@ -403,7 +413,7 @@ function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId, int $g
         COUNT(CASE WHEN r.reservation_status = 'Pending' AND p.payment_status = 'Pending Verification'
             AND p.receipt_path IS NOT NULL THEN 1 END) AS receipts_due,
         COUNT(CASE WHEN (r.reservation_status = 'Confirmed' AND t.check_in IS NULL
-                AND TIMESTAMPADD(MINUTE, ?, s.start_time) <= UTC_TIMESTAMP())
+                AND TIMESTAMPADD(MINUTE, COALESCE(r.no_show_grace_snapshot, ?), s.start_time) <= UTC_TIMESTAMP())
             OR (r.reservation_status = 'Checked In' AND t.check_in IS NOT NULL AND s.end_time <= UTC_TIMESTAMP())
             THEN 1 END) AS results_due,
         COALESCE(SUM(CASE WHEN p.payment_status = 'Paid' AND p.verified_at >= ? AND p.verified_at < ?
