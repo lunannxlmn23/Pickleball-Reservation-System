@@ -666,9 +666,7 @@ try {
                             <div class="popover-menu" id="notificationMenu">
                                 <strong>Notifications</strong>
                                 <div class="notification-item"><?= $notifications['unread'] ?? 0 ?> unread</div>
-                                <?php foreach ($notifications['rows'] ?? [] as $note): ?>
-                                    <p class="notification-item"><?= h($note['message']) ?></p>
-                                <?php endforeach; ?>
+                                <?php if (isset($notifications)) notificationItems($notifications); ?>
                             </div>
                         </div>
 

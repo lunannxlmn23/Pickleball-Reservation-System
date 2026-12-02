@@ -82,6 +82,14 @@ try {
     $overturned = adminDisputes($db, $id);
     verify($overturned['reservation_status'] === 'Cancelled' && (int) $overturned['refund_required'] === 1, 'Overturn must flag a recorded payment.');
     verify(userNotifications($db, $player1)['unread'] > 0 && userNotifications($db, $owner)['unread'] > 0, 'Both parties notified.');
+    $notes = userNotifications($db, $player1);
+    $note = (string) $notes['rows'][0]['notification_id'];
+    verify(markUserNotificationsRead($db, $player2, $note) === 0, 'A Player cannot mark a foreign notification as read.');
+    verify(markUserNotificationsRead($db, $player1, $note) === 1 && userNotifications($db, $player1)['unread'] === $notes['unread'] - 1,
+        'Mark one decreases the unread count.');
+    verify(markUserNotificationsRead($db, $player1, $note) === 0, 'Mark one is idempotent.');
+    markUserNotificationsRead($db, $owner, null);
+    verify(userNotifications($db, $owner)['unread'] === 0, 'Mark all clears only the account’s unread count.');
     blocked(409, fn () => action($db, $admin, 'decide_dispute', ['id' => $id, 'decision' => 'uphold', 'reason' => 'Repeated decision']));
 
     blocked(400, fn () => action($db, $admin, 'suspend_listing', ['id' => $facility, 'reason' => '']));

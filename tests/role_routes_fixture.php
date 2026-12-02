@@ -102,6 +102,14 @@ class mysqli
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
             $this->assertScope($sql, $args, 0);
+        } elseif (str_starts_with($sql, 'UPDATE notifications SET read_at')) {
+            if ($args[0] !== 1 || !str_contains($sql, 'WHERE user_id = ? AND read_at IS NULL')) {
+                throw new LogicException('Notification write must be scoped to the session account.');
+            }
+            if (!isset($args[1]) || $args[1] === '14') {
+                self::$writes[] = [$sql, $args];
+                $this->affected_rows = 1;
+            }
         } elseif (str_contains($sql, 'FROM notifications') && str_contains($sql, 'COUNT(*)')) {
             $rows = [['total' => 0]];
         } elseif (str_contains($sql, 'AS disputes') && str_contains($sql, 'AS players')) {
@@ -166,7 +174,8 @@ $_SERVER['CONTENT_LENGTH'] = $fixture['content_length'] ?? 0;
 $_GET = $fixture['query'] ?? [];
 $_POST = $fixture['post'] ?? [];
 $_FILES = $fixture['files'] ?? [];
-require_once dirname($entry, 2) . '/auth.php';
+$directory = dirname($entry);
+require_once (is_file($directory . '/auth.php') ? $directory : dirname($directory)) . '/auth.php';
 startAuthSession();
 if (isset($fixture['role'])) {
     $_SESSION = ['user_id' => 1, 'role' => $fixture['role'], 'csrf_token' => 'fixture-token'];

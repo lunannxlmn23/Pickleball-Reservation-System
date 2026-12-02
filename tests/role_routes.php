@@ -56,7 +56,8 @@ $routes = [
 $helpers = ['admin/admin_data.php', 'owner/owner_data.php', 'player/player_data.php',
     'owner/schedule_calendar.php', 'owner/court_operations.php', 'owner/reservation_operations.php', 'owner/owner_controls.php',
     'player/disputes.php', 'admin/operations.php', 'admin/operation_views.php'];
-$files = [...array_keys($routes), ...$helpers, 'auth.php', 'notifications.php', 'assets/dashboard_layout.php', 'assets/icons.php'];
+$files = [...array_keys($routes), ...$helpers, 'auth.php', 'notifications.php', 'notification_read.php',
+    'assets/dashboard_layout.php', 'assets/icons.php'];
 verify(mkdir($copy, 0700), 'Could not create fixture directory.');
 try {
     foreach (['admin', 'owner', 'player', 'assets'] as $dir) {
@@ -99,6 +100,23 @@ PHP);
     foreach ($helpers as $route) {
         request($route, ['role' => 'player'], 404);
     }
+    $markOne = ['action' => 'mark_one', 'notification_id' => '14', 'csrf_token' => 'fixture-token'];
+    foreach (['admin', 'owner', 'player'] as $role) {
+        $marked = request('notification_read.php', ['role' => $role, 'method' => 'POST', 'post' => $markOne], 303);
+        verify(count($marked['writes']) === ($role === 'admin' ? 2 : 1), 'Single mark succeeds and Admin marks are audited.');
+    }
+    $markAll = ['action' => 'mark_all', 'csrf_token' => 'fixture-token'];
+    $marked = request('notification_read.php', ['role' => 'player', 'method' => 'POST', 'post' => $markAll], 303);
+    verify(count($marked['writes']) === 1 && $marked['writes'][0][1] === [1], 'Mark all is scoped to the account.');
+    $foreignNote = request('notification_read.php', ['role' => 'player', 'method' => 'POST',
+        'post' => array_replace($markOne, ['notification_id' => '25'])], 303);
+    verify(!$foreignNote['writes'], 'Changing another user’s notification ID must have no effect.');
+    request('notification_read.php', ['method' => 'POST', 'post' => $markAll], 403);
+    request('notification_read.php', ['role' => 'owner', 'method' => 'GET'], 405);
+    request('notification_read.php', ['role' => 'player', 'method' => 'POST', 'post' => ['action' => 'mark_all']], 403);
+    request('notification_read.php', ['role' => 'owner', 'method' => 'POST', 'post' => $markAll, 'suspended' => true], 403);
+    request('notification_read.php', ['role' => 'owner', 'method' => 'POST',
+        'post' => array_replace($markOne, ['notification_id' => '18446744073709551616'])], 400);
     foreach (['reservations', 'courts', 'schedule', 'schedules'] as $view) {
         request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => $view]], 404);
     }
