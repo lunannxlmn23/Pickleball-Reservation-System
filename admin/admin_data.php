@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../auth.php';
+require_once __DIR__ . '/../notifications.php';
 denyDirectAccess(__FILE__);
 
 final class AdminError extends RuntimeException {}
@@ -42,7 +43,7 @@ function adminSessionId(): int
 
 function adminAccount(mysqli $db, int $id, bool $lock = false): array
 {
-    $user = adminRows($db, 'SELECT id, fullname, role FROM users WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id])[0] ?? null;
+    $user = adminRows($db, "SELECT id, fullname, role, username, email FROM users WHERE id = ? AND account_status = 'Active'" . ($lock ? ' FOR UPDATE' : ''), [$id])[0] ?? null;
     if (($user['role'] ?? null) !== 'admin') {
         throw new AdminError('Admin access is required.', 403);
     }
@@ -82,29 +83,35 @@ function adminSettings(mysqli $db): array
 
 function adminSaveSettings(mysqli $db, int $adminId): string
 {
-    $values = [
-        'slot_hold_minutes' => filter_var(postString('slot_hold_minutes'), FILTER_VALIDATE_INT),
-        'deposit_min_percent' => filter_var(postString('deposit_min_percent'), FILTER_VALIDATE_INT),
-        'deposit_max_percent' => filter_var(postString('deposit_max_percent'), FILTER_VALIDATE_INT),
-        'default_deposit_percent' => filter_var(postString('default_deposit_percent'), FILTER_VALIDATE_INT),
-        'cancellation_window_hours' => filter_var(postString('cancellation_window_hours'), FILTER_VALIDATE_INT),
-    ];
-    if ($values['slot_hold_minutes'] === false || $values['slot_hold_minutes'] < 1 || $values['slot_hold_minutes'] > 60
-        || $values['deposit_min_percent'] === false || $values['deposit_min_percent'] < 20 || $values['deposit_min_percent'] > 100
-        || $values['deposit_max_percent'] === false || $values['deposit_max_percent'] < 20 || $values['deposit_max_percent'] > 100
-        || $values['deposit_min_percent'] > $values['deposit_max_percent']
-        || $values['default_deposit_percent'] === false
-        || $values['default_deposit_percent'] < $values['deposit_min_percent']
-        || $values['default_deposit_percent'] > $values['deposit_max_percent']
-        || $values['cancellation_window_hours'] === false
-        || $values['cancellation_window_hours'] < 0 || $values['cancellation_window_hours'] > 720) {
-        throw new AdminError('Check the deposit range, default deposit, hold time, and cancellation window.', 400);
-    }
+    $values = adminRuleValues($_POST);
     foreach ($values as $key => $value) {
         $db->execute_query('UPDATE platform_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?',
             [(string) $value, $adminId, $key]);
     }
     return 'Platform settings saved.';
+}
+
+const ADMIN_RULE_LIMITS = [
+    'slot_hold_minutes' => [1, 60], 'deposit_min_percent' => [20, 100], 'deposit_max_percent' => [20, 100],
+    'default_deposit_percent' => [20, 100], 'cancellation_window_hours' => [0, 720],
+    'default_no_show_grace_minutes' => [0, 1440], 'dispute_window_hours' => [1, 720], 'overdue_refund_days' => [1, 365],
+];
+
+function adminRuleValues(array $input): array
+{
+    $values = [];
+    foreach (ADMIN_RULE_LIMITS as $key => [$min, $max]) {
+        $value = filter_var($input[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+        if ($value === false) {
+            throw new AdminError('Check the value for ' . str_replace('_', ' ', $key) . '.', 400);
+        }
+        $values[$key] = $value;
+    }
+    if ($values['default_deposit_percent'] < $values['deposit_min_percent']
+        || $values['default_deposit_percent'] > $values['deposit_max_percent']) {
+        throw new AdminError('Keep the default deposit within the minimum and maximum.', 400);
+    }
+    return $values;
 }
 
 function adminAudit(mysqli $db, int $adminId, string $action, string $targetType, ?int $targetId, array $details = []): void
@@ -117,25 +124,112 @@ function adminAudit(mysqli $db, int $adminId, string $action, string $targetType
 function adminUsers(mysqli $db, string $search): array
 {
     $pattern = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
-    $from = "FROM users WHERE fullname LIKE ? ESCAPE '!' OR username LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!'";
-    return adminPage($db, $from, 'id, fullname, username, email, role', 'id DESC', [$pattern, $pattern, $pattern], 'page');
+    $from = "FROM users WHERE (fullname LIKE ? ESCAPE '!' OR username LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!')";
+    $args = [$pattern, $pattern, $pattern];
+    foreach (['role' => ['admin', 'owner', 'player'], 'account_status' => ['Active', 'Suspended']] as $column => $allowed) {
+        $value = adminFilter($column);
+        if (in_array($value, $allowed, true)) {
+            $from .= " AND $column = ?";
+            $args[] = $value;
+        }
+    }
+    return adminPage($db, $from, 'id, fullname, username, email, role, account_status', 'id DESC', $args, 'page');
 }
 
-function adminApplications(mysqli $db): array
+function adminChangeUserStatus(mysqli $db, int $admin, int $user, bool $suspend): string
 {
-    return adminPage($db, 'FROM owner_applications a JOIN users u ON u.id = a.user_id LEFT JOIN users reviewer ON reviewer.id = a.reviewed_by',
+    if ($admin === $user) {
+        throw new AdminError('You cannot change your own account status.', 409);
+    }
+    $status = $suspend ? 'Suspended' : 'Active';
+    $db->execute_query('UPDATE users SET account_status = ? WHERE id = ? AND account_status <> ?', [$status, $user, $status]);
+    if ($db->affected_rows !== 1) {
+        throw new AdminError('Account not found or already in that state.', 409);
+    }
+    return 'Account status updated.';
+}
+
+function adminChangePassword(mysqli $db, int $id): string
+{
+    $current = postString('current_password');
+    $new = postString('new_password');
+    $row = adminRows($db, 'SELECT password FROM users WHERE id = ? FOR UPDATE', [$id])[0];
+    if (!password_verify($current, $row['password']) || strlen($new) < 8 || strlen($new) > AUTH_BCRYPT_MAX_BYTES
+        || str_contains($new, "\0") || $new !== postString('confirm_password')) {
+        throw new AdminError('Check your current password and enter matching new passwords of 8 to 72 bytes.', 400);
+    }
+    $db->execute_query('UPDATE users SET password = ? WHERE id = ?', [password_hash($new, PASSWORD_BCRYPT), $id]);
+    return 'Your password was changed.';
+}
+
+function adminCompleteApplication(): string
+{
+    return "CHAR_LENGTH(TRIM(a.business_name)) > 0 AND a.business_type IS NOT NULL
+        AND CHAR_LENGTH(TRIM(a.business_address)) > 0 AND CHAR_LENGTH(TRIM(a.contact_number)) > 0
+        AND (SELECT COUNT(DISTINCT d.document_type) FROM owner_application_documents d
+            WHERE d.application_id = a.application_id AND CHAR_LENGTH(TRIM(d.storage_key)) > 0
+              AND d.document_type IN ('business','facility')) = 2";
+}
+
+function adminApplications(mysqli $db, ?int $id = null, int $size = 20): array
+{
+    $from = 'FROM owner_applications a JOIN users u ON u.id = a.user_id LEFT JOIN users reviewer ON reviewer.id = a.reviewed_by WHERE '
+        . adminCompleteApplication();
+    $args = [];
+    if ($id !== null) {
+        $from .= ' AND a.application_id = ?';
+        $args[] = $id;
+    } else {
+        $search = adminFilter('search');
+        if ($search !== '') {
+            $from .= ' AND (LOCATE(?, u.fullname) OR LOCATE(?, u.username) OR LOCATE(?, a.business_name))';
+            $args = [$search, $search, $search];
+        }
+        $status = adminFilter('status');
+        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            $from .= ' AND a.application_status = ?';
+            $args[] = $status;
+        }
+        adminDateFilter($from, $args, 'a.application_date');
+    }
+    return adminPage($db, $from,
         'a.application_id, a.application_status, a.application_date, a.reviewed_at, a.rejection_reason,
          a.business_name, a.business_type, a.business_address, a.contact_number,
-         (SELECT GROUP_CONCAT(d.document_id ORDER BY d.document_type SEPARATOR ',')
+         (SELECT GROUP_CONCAT(d.document_id ORDER BY d.document_type SEPARATOR \',\')
             FROM owner_application_documents d WHERE d.application_id = a.application_id) AS document_ids,
-         u.fullname, u.username, reviewer.fullname AS reviewer', "a.application_status <> 'pending', a.application_id DESC", [], 'applications');
+         u.fullname, u.username, u.email, reviewer.fullname AS reviewer',
+        'a.application_date DESC, a.application_id DESC', $args, 'applications', $size);
+}
+
+function adminFilter(string $key): string
+{
+    return is_string($_GET[$key] ?? null) ? mb_substr(trim($_GET[$key]), 0, 200) : '';
+}
+
+function adminDateFilter(string &$sql, array &$args, string $column): void
+{
+    foreach (['from' => '>=', 'to' => '<'] as $key => $operator) {
+        $value = adminFilter($key);
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value, new DateTimeZone('Asia/Manila'));
+        if ($value === '') {
+            continue;
+        }
+        if (!$date || $date->format('Y-m-d') !== $value) {
+            throw new AdminError('Use a valid date filter.', 400);
+        }
+        $sql .= " AND $column $operator ?";
+        $args[] = ($key === 'to' ? $date->modify('+1 day') : $date)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
 }
 
 function adminFacilities(mysqli $db): array
 {
     $condition = adminPermissionEligibilitySql();
     return adminPage($db, 'FROM facilities f JOIN barangays b ON b.barangay_id = f.barangay_id',
-        "f.facility_id, f.facility_name, f.facility_type, f.listing_status, b.barangay_name,
+        "f.facility_id, f.facility_name, f.facility_type, f.listing_status, f.address, b.barangay_name,
+         (SELECT COUNT(*) FROM courts c WHERE c.facility_id = f.facility_id) AS court_count,
+         (SELECT GROUP_CONCAT(u.fullname ORDER BY u.fullname SEPARATOR ', ') FROM facility_owners a JOIN users u ON u.id = a.owner_id
+          WHERE a.facility_id = f.facility_id AND a.assignment_status = 'Active') AS owners,
          (f.listing_status = 'Active' AND NOT EXISTS (SELECT 1 FROM court_permissions p WHERE $condition)) AS needs_review",
         'f.facility_id DESC', [], 'facilities', 20, [adminToday()]);
 }
@@ -176,7 +270,7 @@ function adminAssignments(mysqli $db, int $facilityId): array
 
 function adminFacility(mysqli $db, int $id, bool $lock = false): array
 {
-    $row = adminRows($db, 'SELECT f.facility_id, f.facility_name, f.facility_type, f.listing_status, b.barangay_name
+    $row = adminRows($db, 'SELECT f.facility_id, f.facility_name, f.facility_type, f.listing_status, f.address, b.barangay_name
         FROM facilities f JOIN barangays b ON b.barangay_id = f.barangay_id WHERE f.facility_id = ?' . ($lock ? ' FOR UPDATE OF f' : ''), [$id])[0] ?? null;
     if (!$row) {
         throw new AdminError('Facility not found.', 404);
@@ -214,8 +308,14 @@ function adminEditProfile(mysqli $db, int $id): string
 
 function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve): string
 {
-    $application = adminRows($db, 'SELECT user_id, application_status, business_name, business_type,
-        business_address, contact_number FROM owner_applications WHERE application_id = ? FOR UPDATE', [$id])[0] ?? null;
+    $candidate = adminRows($db, 'SELECT user_id FROM owner_applications WHERE application_id = ?', [$id])[0] ?? null;
+    if (!$candidate) {
+        throw new AdminError('Application not found.', 404);
+    }
+    // Submission also locks the applicant before the application.
+    $account = adminRows($db, 'SELECT role, account_status FROM users WHERE id = ? FOR UPDATE', [$candidate['user_id']])[0] ?? null;
+    $application = adminRows($db, 'SELECT a.user_id, a.application_status FROM owner_applications a WHERE a.application_id = ?
+        AND ' . adminCompleteApplication() . ' FOR UPDATE OF a', [$id])[0] ?? null;
     if (!$application) {
         throw new AdminError('Application not found.', 404);
     }
@@ -224,15 +324,7 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
     }
     $userId = (int) $application['user_id'];
     if ($approve) {
-        $documentTypes = array_column(adminRows($db, 'SELECT DISTINCT document_type
-            FROM owner_application_documents WHERE application_id = ? FOR UPDATE', [$id]), 'document_type');
-        if (!$application['business_name'] || !$application['business_type'] || !$application['business_address']
-            || !$application['contact_number'] || !in_array('business', $documentTypes, true)
-            || !in_array('facility', $documentTypes, true)) {
-            throw new AdminError('Complete business details and both protected documents are required before approval.', 409);
-        }
-        $role = adminRows($db, 'SELECT role FROM users WHERE id = ? FOR UPDATE', [$userId])[0]['role'] ?? null;
-        if ($userId === $adminId || $role !== 'player') {
+        if ($userId === $adminId || ($account['role'] ?? null) !== 'player' || $account['account_status'] !== 'Active') {
             throw new AdminError('Only an eligible Player can be promoted through an application.', 409);
         }
         $db->execute_query("UPDATE users SET role = 'owner' WHERE id = ?", [$userId]);
@@ -240,6 +332,8 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
     $reason = $approve ? null : adminText('reason', 500);
     $db->execute_query('UPDATE owner_applications SET application_status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
         rejection_reason = ? WHERE application_id = ?', [$approve ? 'approved' : 'rejected', $adminId, $reason, $id]);
+    notifyUser($db, $userId, $approve ? 'Your Owner application was approved. Sign in again to access the Owner area.'
+        : 'Your Owner application was rejected. Reason: ' . $reason);
     return $approve ? 'Application approved. The account is now an Owner.' : 'Application rejected.';
 }
 

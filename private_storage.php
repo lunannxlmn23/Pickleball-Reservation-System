@@ -30,7 +30,7 @@ function privateStorageRoot(): string
 
 function storePrivateUpload(array $upload, string $category): string
 {
-    if (!in_array($category, ['payment-receipts', 'owner-applications'], true)) {
+    if (!in_array($category, ['payment-receipts', 'owner-applications', 'dispute-evidence'], true)) {
         throw new PrivateStorageError('Invalid private storage category.', 400);
     }
     if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
@@ -74,7 +74,7 @@ function storeOwnerApplicationDocument(array $upload): string
 
 function privateStoredFile(string $storageKey): array
 {
-    if (!preg_match('/\A(payment-receipts|owner-applications)\/([a-f0-9]{64}\.(?:jpg|png|pdf))\z/', $storageKey, $parts)) {
+    if (!preg_match('/\A(payment-receipts|owner-applications|dispute-evidence)\/([a-f0-9]{64}\.(?:jpg|png|pdf))\z/', $storageKey, $parts)) {
         throw new PrivateStorageError('File not found.', 404);
     }
     $root = privateStorageRoot();

@@ -16,7 +16,9 @@ try {
     $admin = adminSessionId();
     $db = adminDb();
     adminAccount($db, $admin);
-    $document = adminRows($db, 'SELECT storage_key FROM owner_application_documents WHERE document_id = ?', [$documentId])[0] ?? null;
+    $document = adminRows($db, 'SELECT d.storage_key FROM owner_application_documents d
+        JOIN owner_applications a ON a.application_id = d.application_id WHERE d.document_id = ? AND '
+        . adminCompleteApplication(), [$documentId])[0] ?? null;
     if (!$document) {
         throw new AdminError('Document not found.', 404);
     }

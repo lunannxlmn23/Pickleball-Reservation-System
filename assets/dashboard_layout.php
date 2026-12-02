@@ -9,11 +9,11 @@ const DASHBOARD_MENUS = [
         'listings' => ['Listings', 'building'],
         'users' => ['Users', 'users'],
         'disputes' => ['Disputes', 'alert-circle'],
-        'reports' => ['Reviews and Reports', 'chart'],
         'payments' => ['Payments', 'file-text'],
         'platform_rules' => ['Platform Rules', 'shield-check'],
         'audit_log' => ['Audit Log', 'clock'],
         'settings' => ['Settings', 'settings'],
+        'reports' => ['Reviews and Reports (Coming soon)', 'chart'],
     ],
     'owner' => [
         'dashboard' => ['Dashboard', 'grid'],

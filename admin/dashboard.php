@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/admin_data.php';
+require_once __DIR__ . '/operations.php';
 requireRouteRole('admin', __FILE__);
 require_once __DIR__ . '/../assets/dashboard_layout.php';
 
@@ -94,13 +94,50 @@ function adminForm(string $action, int $id, string $class = 'admin-inline-form')
     <?php
 }
 
+function adminReason(): void
+{
+    ?><label class="pr-field"><span>Reason</span><input class="pr-input" name="reason" maxlength="500" required></label><?php
+}
+
+function adminDateFields(): void
+{
+    foreach (['from' => 'From date', 'to' => 'Through date'] as $key => $label) {
+        ?><label class="pr-field"><span><?= h($label) ?></span>
+            <input class="pr-input" type="date" name="<?= h($key) ?>" value="<?= h(adminFilter($key)) ?>"></label><?php
+    }
+}
+
+function adminSelect(string $key, string $label, array $values): void
+{
+    ?><label class="pr-field"><span><?= h($label) ?></span><select class="pr-select" name="<?= h($key) ?>">
+        <option value="">All</option>
+        <?php foreach ($values as $value): ?><option <?= adminFilter($key) === $value ? 'selected' : '' ?>><?= h($value) ?></option><?php endforeach; ?>
+    </select></label><?php
+}
+
+function adminLayout(string $view): void
+{
+    // The shared renderer still emits links for every menu item. Disable this one in the Admin shell only.
+    ob_start();
+    dashboardLayoutStart('admin', $view, true);
+    $layout = ob_get_clean();
+    echo preg_replace('/(<a data-view="reports") href="[^"]*"/', '$1 aria-disabled="true"', $layout);
+}
+
 $view = dashboardView('admin', $_GET['view'] ?? null);
 if ($view === null) {
     http_response_code(404);
     echo 'Page not found.';
     exit;
 }
+if ($view === 'reports') {
+    http_response_code(404);
+    exit('Reviews and Reports is coming soon.');
+}
 $params = ['view' => $view];
+foreach (['search', 'status', 'role', 'account_status', 'from', 'to', 'actor', 'operation'] as $filter) {
+    if (adminFilter($filter) !== '') $params[$filter] = adminFilter($filter);
+}
 foreach (['page', 'applications', 'facilities', 'permissions', 'assignments'] as $pageKey) {
     $pageValue = filter_var($_GET[$pageKey] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     if ($pageValue !== false) {
@@ -117,6 +154,7 @@ try {
     $adminId = adminSessionId();
     $db = adminDb();
     $account = adminAccount($db, $adminId);
+    $notifications = userNotifications($db, $adminId);
     if (empty($_SESSION['csrf_token'])) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     }
@@ -124,6 +162,7 @@ try {
     switch ($view) {
         case 'dashboard':
             $metrics = adminMetrics($db);
+            [$overview, $latestApplications, $latestDisputes] = adminOverview($db);
             break;
         case 'users':
             $value = $_GET['search'] ?? '';
@@ -132,17 +171,16 @@ try {
             $users = adminUsers($db, $search);
             break;
         case 'applications':
-            $applications = adminApplications($db);
+            $applicationId = isset($_GET['application']) ? adminId($_GET['application']) : null;
+            if ($applicationId !== null) $params['application'] = $applicationId;
+            $applications = adminApplications($db, $applicationId);
+            if ($applicationId !== null && !$applications['rows']) throw new AdminError('Application not found.', 404);
             break;
         case 'listings':
-            // TODO Phase 3: replace the authorization gate with post-publish moderation (suspend/reinstate).
-            // Owner assignment becomes an audited Admin-only correction tool.
             $facilities = adminFacilities($db);
             if (isset($_GET['facility'])) {
                 $facilityId = adminId($_GET['facility']);
                 $facility = adminFacility($db, $facilityId);
-                $facility['can_approve'] = adminListingReady($db, $facilityId);
-                $facility['needs_review'] = !$facility['can_approve'];
                 $params['facility'] = $facilityId;
                 $permissions = adminPermissions($db, $facilityId);
                 $assignments = adminAssignments($db, $facilityId);
@@ -150,6 +188,22 @@ try {
             break;
         case 'platform_rules':
             $platformSettings = adminSettings($db);
+            break;
+        case 'disputes':
+            $dispute = isset($_GET['dispute']) ? adminDisputes($db, adminId($_GET['dispute'])) : null;
+            $disputes = $dispute === null ? adminDisputes($db) : null;
+            break;
+        case 'payments':
+            $filterFacility = isset($_GET['facility']) && $_GET['facility'] !== '' ? adminId($_GET['facility']) : null;
+            if ($filterFacility !== null) {
+                adminFacility($db, $filterFacility);
+                $params['facility'] = $filterFacility;
+            }
+            $facilityOptions = adminRows($db, 'SELECT facility_id, facility_name FROM facilities ORDER BY facility_name');
+            [$paymentSummary, $refundOverview] = adminPaymentsOverview($db, $filterFacility);
+            break;
+        case 'audit_log':
+            $audit = adminAuditPage($db);
             break;
     }
 } catch (AdminError $exception) {
@@ -588,7 +642,7 @@ try {
         </div>
     </main>
 <?php else: ?>
-    <?php dashboardLayoutStart('admin', $view, true); ?>
+    <?php adminLayout($view); ?>
             <div id="dashboardContent">
                 <header class="topbar">
                     <h1><?= $view === 'dashboard' ? 'Hello, ' . h($account['fullname']) : h(DASHBOARD_MENUS['admin'][$view][0]) ?></h1>
@@ -605,12 +659,16 @@ try {
                         </div>
 
                         <div class="popover-wrap notification-wrap">
-                            <button class="top-icon-btn" id="notificationButton" type="button" aria-label="Open notifications" aria-expanded="false">
+                            <button class="top-icon-btn" id="notificationButton" type="button" aria-label="Notifications, <?= $notifications['unread'] ?? 0 ?> unread" aria-expanded="false">
                                 <?= pr_icon('bell') ?>
+                                <?php if (!empty($notifications['unread'])): ?><span><?= $notifications['unread'] ?></span><?php endif; ?>
                             </button>
                             <div class="popover-menu" id="notificationMenu">
                                 <strong>Notifications</strong>
-                                <div class="notification-item">No notifications to display.</div>
+                                <div class="notification-item"><?= $notifications['unread'] ?? 0 ?> unread</div>
+                                <?php foreach ($notifications['rows'] ?? [] as $note): ?>
+                                    <p class="notification-item"><?= h($note['message']) ?></p>
+                                <?php endforeach; ?>
                             </div>
                         </div>
 
@@ -641,6 +699,23 @@ try {
                         <span><?= h($error) ?></span>
                     </div>
                 <?php elseif ($view === 'dashboard'): ?>
+                    <section class="stats-grid" aria-label="Administration overview">
+                        <?php foreach (['pending' => 'Pending Owner applications', 'live' => 'Live facilities', 'players' => 'Registered Players', 'disputes' => 'Open disputes'] as $key => $label): ?>
+                            <article class="stat-card">
+                                <h2><?= h($label) ?></h2><p class="stat-value pr-mono"><?= number_format($overview[$key]) ?></p>
+                            </article>
+                        <?php endforeach; ?>
+                    </section>
+                    <section class="pr-card pr-card-body">
+                        <h2>Latest pending applications</h2>
+                        <?php if (!$latestApplications): ?><p>No pending applications.</p><?php endif; ?>
+                        <ul><?php foreach ($latestApplications as $row): ?><li><a href="?view=applications&amp;application=<?= (int) $row['application_id'] ?>">
+                            <?= h($row['fullname']) ?> · <?= h($row['business_name']) ?></a></li><?php endforeach; ?></ul>
+                        <h2>Latest open disputes</h2>
+                        <?php if (!$latestDisputes): ?><p>No open disputes.</p><?php endif; ?>
+                        <ul><?php foreach ($latestDisputes as $row): ?><li><a href="?view=disputes&amp;dispute=<?= (int) $row['dispute_id'] ?>">
+                            #<?= (int) $row['dispute_id'] ?> · <?= h($row['facility_name']) ?></a></li><?php endforeach; ?></ul>
+                    </section>
                     <section class="stats-grid" aria-label="System overview">
                         <article class="stat-card">
                             <div class="stat-top">
@@ -697,18 +772,21 @@ try {
                                 <input type="hidden" name="view" value="users">
                                 <label class="sr-only" for="userSearch" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Search accounts</label>
                                 <input class="pr-input" id="userSearch" type="search" name="search" maxlength="200" placeholder="Search name, username, or email" value="<?= h($search) ?>">
+                                <?php adminSelect('role', 'Role', ['admin', 'owner', 'player']); ?>
+                                <?php adminSelect('account_status', 'Status', ['Active', 'Suspended']); ?>
                                 <button class="pr-btn pr-btn--secondary pr-btn--sm" type="submit">
                                     <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
                                     <span>Search</span>
                                 </button>
                             </form>
                         </div>
-                        <?php adminTable($users, ['ID', 'Full Name', 'Username', 'Email', 'Role', 'Profile'], $params, static function ($row) { ?>
+                        <?php adminTable($users, ['ID', 'Full Name', 'Username', 'Email', 'Role', 'Status', 'Profile'], $params, static function ($row) use ($adminId) { ?>
                             <td class="pr-mono">#<?= (int) $row['id'] ?></td>
                             <td><strong><?= h($row['fullname']) ?></strong></td>
                             <td class="pr-mono"><?= h($row['username']) ?></td>
                             <td><?= h($row['email'] ?? '—') ?></td>
                             <td><span class="pr-badge"><?= h(ucfirst((string) $row['role'])) ?></span></td>
+                            <td><?= adminBadge($row['account_status']) ?></td>
                             <td>
                                 <details class="pr-details">
                                     <summary class="pr-btn pr-btn--secondary pr-btn--sm">
@@ -724,11 +802,28 @@ try {
                                         </form>
                                     </div>
                                 </details>
+                                <?php if ((int) $row['id'] !== $adminId): ?>
+                                    <?php $suspend = $row['account_status'] === 'Active'; ?>
+                                    <details class="pr-details">
+                                        <summary class="pr-btn pr-btn--secondary pr-btn--sm"><?= $suspend ? 'Suspend' : 'Reactivate' ?></summary>
+                                        <div class="pr-details-panel">
+                                            <?php adminForm($suspend ? 'suspend_user' : 'reactivate_user', (int) $row['id']); ?>
+                                            <?php adminReason(); ?>
+                                            <button class="pr-btn pr-btn--primary pr-btn--sm">Save status</button></form>
+                                        </div>
+                                    </details>
+                                <?php endif; ?>
                             </td>
                         <?php }, 'No matching accounts.'); ?>
                     </section>
 
                 <?php elseif ($view === 'applications'): ?>
+                    <form class="search-bar" method="get">
+                        <input type="hidden" name="view" value="applications">
+                        <label class="pr-field"><span>Search applications</span><input class="pr-input" name="search" value="<?= h(adminFilter('search')) ?>"></label>
+                        <?php adminSelect('status', 'Status', ['pending', 'approved', 'rejected']); adminDateFields(); ?>
+                        <button class="pr-btn pr-btn--secondary">Filter</button>
+                    </form>
                     <section class="pr-card">
                         <div class="pr-card-head">
                             <h2 class="pr-card-title">
@@ -737,8 +832,8 @@ try {
                             </h2>
                         </div>
                         <?php adminTable($applications, ['Applicant', 'Username', 'Submitted (Manila)', 'Business Details', 'Documents', 'Status', 'Review'], $params, static function ($row) { ?>
-                            <td><strong><?= h($row['fullname']) ?></strong></td>
-                            <td class="pr-mono"><?= h($row['username']) ?></td>
+                            <td><a href="?view=applications&amp;application=<?= (int) $row['application_id'] ?>"><?= h($row['fullname']) ?></a></td>
+                            <td class="pr-mono"><?= h($row['username']) ?><br><?= h($row['email']) ?></td>
                             <td class="pr-mono"><?= h(adminDate($row['application_date'])) ?></td>
                             <td>
                                 <strong><?= h($row['business_name'] ?? 'Legacy application') ?></strong>
@@ -801,15 +896,14 @@ try {
                                 <span>Facility Listings</span>
                             </h2>
                         </div>
-                        <?php adminTable($facilities, ['Facility', 'Type', 'Barangay', 'Listing Status', 'Review'], $params, static function ($row) { ?>
+                        <?php adminTable($facilities, ['Facility', 'Type', 'Location', 'Owners', 'Courts', 'Listing Status', 'Details'], $params, static function ($row) { ?>
                             <td><strong><?= h($row['facility_name']) ?></strong></td>
                             <td><?= h($row['facility_type']) ?></td>
-                            <td><?= h($row['barangay_name']) ?></td>
+                            <td><?= h($row['barangay_name']) ?> · <?= h($row['address']) ?></td>
+                            <td><?= h($row['owners'] ?? 'Unassigned') ?></td>
+                            <td><?= (int) $row['court_count'] ?></td>
                             <td><?= adminBadge($row['listing_status']) ?></td>
                             <td>
-                                <?php if ($row['needs_review']): ?>
-                                    <div class="pr-small" style="color:var(--pr-warn-text);margin-bottom:5px;">Authorization needs review</div>
-                                <?php endif; ?>
                                 <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => 'listings', 'facility' => $row['facility_id']])) ?>">
                                     <?= pr_icon('shield-check', 'pr-icon pr-icon--sm') ?>
                                     <span>Review facility</span>
@@ -829,32 +923,16 @@ try {
                             </div>
                             <div class="facility-review-bar">
                                 <p class="pr-small"><?= h($facility['facility_type']) ?> · <?= h($facility['barangay_name']) ?></p>
-                                <?php if ($facility['listing_status'] === 'Active' && $facility['needs_review']): ?>
-                                    <div class="pr-notice pr-notice--warn" role="status" style="margin-bottom:0;">
-                                        <?= pr_icon('alert-circle') ?>
-                                        <span>Published listing requires authorization review.</span>
-                                    </div>
+                                <p><?= h($facility['address']) ?></p>
+                                <?php if (in_array($facility['listing_status'], ['Active', 'Suspended'], true)): ?>
+                                    <?php $suspend = $facility['listing_status'] === 'Active'; ?>
+                                    <?php adminForm($suspend ? 'suspend_listing' : 'reinstate_listing', $facilityId); ?>
+                                        <?php adminReason(); ?>
+                                        <?php if ($suspend): ?><p>Suspension stops bookings and cancels future Held and Confirmed reservations.</p><?php endif; ?>
+                                        <button class="pr-btn pr-btn--secondary pr-btn--sm"><?= $suspend ? 'Suspend listing' : 'Reinstate listing' ?></button>
+                                    </form>
                                 <?php endif; ?>
-                                <?php if ($facility['listing_status'] === 'Pending Approval'): ?>
-                                    <?php if (!$facility['can_approve']): ?>
-                                        <p class="pr-small">A matching, verified authorization with evidence and a current validity date is required before approving.</p>
-                                    <?php endif; ?>
-                                    <div class="facility-review-actions">
-                                        <?php adminForm('approve_listing', $facilityId); ?>
-                                            <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit" <?= $facility['can_approve'] ? '' : 'disabled' ?>>
-                                                <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
-                                                <span>Approve listing</span>
-                                            </button>
-                                        </form>
-                                        <?php adminForm('reject_listing', $facilityId); ?>
-                                            <button class="pr-btn pr-btn--danger pr-btn--sm" type="submit">
-                                                <?= pr_icon('x', 'pr-icon pr-icon--sm') ?>
-                                                <span>Reject listing</span>
-                                            </button>
-                                        </form>
-                                    </div>
-                                <?php endif; ?>
-                                <p class="pr-small">Evidence preview and approval of pending evidence require approved document storage.</p>
+                                <p>Historical authorization records</p>
                             </div>
                             <?php adminTable($permissions, ['Authorization', 'Status', 'Valid Until', 'Evidence', 'Review'], $params, static function ($row) use ($today) { ?>
                                 <td><strong><?= h($row['permission_type']) ?></strong></td>
@@ -867,13 +945,7 @@ try {
                                 </td>
                                 <td><?= $row['has_evidence'] ? 'Evidence reference on record' : 'Missing evidence' ?></td>
                                 <td>
-                                    <?php if ($row['permission_status'] === 'Pending'): ?>
-                                        <?php adminForm('reject_permission', (int) $row['permission_id']); ?>
-                                            <button class="pr-btn pr-btn--danger pr-btn--sm" type="submit">Reject authorization</button>
-                                        </form>
-                                    <?php else: ?>
-                                        <span class="pr-mono pr-small"><?= h(adminDate($row['verified_at'])) ?></span>
-                                    <?php endif; ?>
+                                    <?= h(adminDate($row['verified_at'])) ?>
                                 </td>
                             <?php }, 'No authorization records found.'); ?>
                         </section>
@@ -887,6 +959,7 @@ try {
                                 <?php adminForm('assign_owner', $facilityId, 'search-bar'); ?>
                                     <label class="pr-small" for="ownerIdInput" style="font-weight:600;">Owner ID</label>
                                     <input class="pr-input" id="ownerIdInput" type="number" min="1" max="2147483647" name="owner_id" placeholder="User ID" style="width:130px;" required>
+                                    <?php adminReason(); ?>
                                     <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit">
                                         <?= pr_icon('plus', 'pr-icon pr-icon--sm') ?>
                                         <span>Assign Owner</span>
@@ -902,6 +975,7 @@ try {
                                     <?php if ($row['assignment_status'] === 'Active'): ?>
                                         <?php adminForm('deactivate_assignment', (int) $row['facility_owner_id']); ?>
                                             <input type="hidden" name="facility_id" value="<?= $facilityId ?>">
+                                            <?php adminReason(); ?>
                                             <button class="pr-btn pr-btn--danger pr-btn--sm" type="submit">Deactivate</button>
                                         </form>
                                     <?php else: ?>
@@ -956,6 +1030,12 @@ try {
                                 </label>
 
                                 <div class="settings-footer">
+                                    <?php foreach (['default_no_show_grace_minutes' => 'Default no-show grace (minutes)',
+                                        'dispute_window_hours' => 'Dispute window (hours)', 'overdue_refund_days' => 'Overdue refund days'] as $key => $label): ?>
+                                        <label class="pr-field"><span><?= h($label) ?></span><input class="pr-input" type="number"
+                                            name="<?= h($key) ?>" min="<?= ADMIN_RULE_LIMITS[$key][0] ?>" max="<?= ADMIN_RULE_LIMITS[$key][1] ?>"
+                                            value="<?= h($platformSettings[$key] ?? '') ?>" required></label>
+                                    <?php endforeach; ?>
                                     <button class="pr-btn pr-btn--primary" type="submit">
                                         <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
                                         <span>Save settings</span>
@@ -967,6 +1047,8 @@ try {
                         </div>
                     </section>
 
+                <?php elseif (in_array($view, ['disputes', 'payments', 'audit_log', 'settings'], true)): ?>
+                    <?php require __DIR__ . '/operation_views.php'; ?>
                 <?php else: ?>
                     <section class="pr-card">
                         <div class="pr-empty"><p>This section is not available yet.</p></div>
