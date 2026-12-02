@@ -43,13 +43,17 @@ class mysqli
     {
         global $fixture;
         $sql = preg_replace('/\s+/', ' ', trim($sql));
+        if (isset($fixture['application_sql_error']) && str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
+            throw new mysqli_sql_exception('Synthetic error', $fixture['application_sql_error']);
+        }
         $rows = [];
         if (str_contains($sql, 'FROM users WHERE id = ?')) {
             $role = $fixture['db_role'] ?? $fixture['role'];
             if ((!str_contains($sql, "role = 'owner'") || $role === 'owner')
                 && (!str_contains($sql, "role = 'player'") || $role === 'player')
                 && (!str_contains($sql, 'account_status') || !($fixture['suspended'] ?? false))) {
-                $rows = [['role' => $role, 'id' => $args[0], 'fullname' => 'Synthetic User']];
+                $rows = [['role' => $role, 'id' => $args[0], 'fullname' => 'Synthetic User',
+                    'account_status' => ($fixture['suspended'] ?? false) ? 'Suspended' : 'Active']];
             }
         } elseif (str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
             if (isset($fixture['application'])) {
@@ -145,13 +149,17 @@ class mysqli
     }
 }
 
-class mysqli_sql_exception extends RuntimeException {}
+class mysqli_sql_exception extends RuntimeException
+{
+    public function getSqlState(): string { return 'HY000'; }
+}
 
 $fixture = json_decode($argv[2], true, 512, JSON_THROW_ON_ERROR);
 $entry = $argv[1];
 $_SERVER['SCRIPT_FILENAME'] = $entry;
 $_SERVER['REQUEST_METHOD'] = $fixture['method'] ?? 'GET';
 $_SERVER['HTTP_ACCEPT'] = 'application/json';
+$_SERVER['CONTENT_LENGTH'] = $fixture['content_length'] ?? 0;
 $_GET = $fixture['query'] ?? [];
 $_POST = $fixture['post'] ?? [];
 $_FILES = $fixture['files'] ?? [];

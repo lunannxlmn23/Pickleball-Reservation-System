@@ -68,12 +68,28 @@ try {
     file_put_contents($copy . '/config.php', '<?php $conn = new mysqli();');
     file_put_contents($copy . '/private_storage.php', <<<'PHP'
 <?php
-class PrivateStorageError extends RuntimeException {}
-function storeOwnerApplicationDocument(array $file): string { return 'synthetic-' . $file['name']; }
+class PrivateStorageError extends RuntimeException
+{
+    public function __construct(string $message, int $status, public readonly string $reason)
+    {
+        parent::__construct($message, $status);
+    }
+}
+function storeOwnerApplicationDocument(array $file): string
+{
+    if (isset($file['failure'])) throw new PrivateStorageError(...$file['failure']);
+    return 'synthetic-' . bin2hex(random_bytes(8));
+}
 function removePrivateStoredFile(string $key): void {}
 PHP);
     foreach ($routes as $route => [$method, $allowed, $allowedStatus]) {
         foreach ([null, 'admin', 'owner', 'player'] as $role) {
+            if ($route === 'owner/application_action.php') {
+                $result = request($route, ['role' => $role, 'method' => $method], $role === null ? 401 : 403);
+                verify(str_contains($result['body'], $role === null || $role === 'player' ? 'session expired' : 'account cannot apply'),
+                    'Application route must give a specific access or session error.');
+                continue;
+            }
             $result = request($route, ['role' => $role, 'method' => $method],
                 in_array($role, $allowed, true) ? $allowedStatus : 403);
             verify(str_contains($result['body'], 'You do not have access to this page.') === !in_array($role, $allowed, true),
@@ -109,15 +125,37 @@ PHP);
         'csrf_token' => 'fixture-token', 'business_name' => 'Synthetic Club', 'business_type' => 'individual',
         'business_address' => 'Synthetic Place', 'contact_number' => '555 0100',
     ], 'files' => [
-        'business_document' => ['name' => 'business.pdf'], 'facility_document' => ['name' => 'facility.pdf'],
+        'business_document' => ['name' => 'sample.jpg'], 'facility_document' => ['name' => 'sample.jpg'],
     ]];
     foreach ([null => 200, 'rejected' => 200, 'pending' => 409, 'approved' => 409] as $status => $expected) {
         $result = request('owner/application_action.php', $application + ['application' => $status ?: null], $expected);
         verify(count($result['writes']) === ($expected === 200 ? 3 : 0), 'Only eligible applications may write.');
+        if ($expected === 200) {
+            verify($result['writes'][1][1][2] !== $result['writes'][2][1][2], 'Two copies of the same file must get separate storage keys.');
+        } else {
+            verify(str_contains($result['body'], $status === 'pending' ? 'pending Owner application' : 'already approved'),
+                'Application status rejection must be specific.');
+        }
     }
     $approved = request('owner/application.php', ['role' => 'owner', 'application' => 'approved'], 200);
     verify(!str_contains($approved['body'], 'action="application_action.php"'), 'Approved Owner cannot see a submission form.');
-    request('owner/application_action.php', ['role' => 'owner', 'application' => 'approved'] + $application, 403);
+    request('owner/application_action.php', ['role' => 'owner', 'application' => 'approved'] + $application, 409);
+    $oversize = request('owner/application_action.php', ['role' => 'player', 'method' => 'POST', 'content_length' => 12 * 1024 * 1024], 413);
+    verify(str_contains($oversize['body'], 'per submission'), 'Oversized POST must take precedence over missing CSRF fields.');
+    foreach ([
+        ['File too large. The limit is 2 MB per file.', 413, 'upload_size_1'],
+        ['Unsupported file type. Use JPG, PNG, or PDF.', 415, 'unsupported_mime'],
+        ['Upload failed on the server. Try uploading the files again.', 503, 'upload_failed_6'],
+    ] as $failure) {
+        $payload = $application;
+        $payload['files']['business_document']['failure'] = $failure;
+        $failed = request('owner/application_action.php', $payload, $failure[1]);
+        verify(str_contains($failed['body'], $failure[0]) && !$failed['writes'], 'Specific upload failure must reach the applicant.');
+    }
+    foreach ([1054 => 'database is updated', 1146 => 'database is updated', 1045 => 'could not save your application'] as $code => $message) {
+        $failed = request('owner/application_action.php', $application + ['application_sql_error' => $code], 503);
+        verify(str_contains($failed['body'], $message), 'Database errors must be safe and specific.');
+    }
 
     $cancel = ['role' => 'owner', 'method' => 'POST', 'post' => [
         'action' => 'cancel_reservation', 'reservation_id' => '14', 'reason' => 'Synthetic cancellation',

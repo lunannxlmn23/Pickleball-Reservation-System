@@ -27,6 +27,14 @@ The proposed 60-minute slot is already established. The 15-minute hold is being 
 
 ## Payment and storage deployment requirements
 
+Owner application uploads accept two JPG, PNG, or PDF documents, up to 5 MB each.
+Enable PHP Fileinfo, set `upload_max_filesize = 5M` or higher, and set
+`post_max_size = 12M` or higher for multipart overhead. Restart the PHP worker
+after changing its configuration. Set `PICKLERESERVE_PRIVATE_STORAGE` to an
+absolute path outside every public document root or web alias. The PHP worker
+needs write access to the parent directory if the private directory does not yet
+exist.
+
 - The current project has manual GCash/bank-transfer records only. There is no gateway SDK, credential, webhook, sandbox, or automatic refund service configured.
 - Payment evidence must be stored in the directory configured by `PICKLERESERVE_PRIVATE_STORAGE`, outside the web document root. Do not enable uploads until this is configured and access to that directory is restricted to the PHP process.
 - A receipt is evidence for Owner review, not payment confirmation. Only an authorized Owner verification action may mark it paid.

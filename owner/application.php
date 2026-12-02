@@ -264,7 +264,10 @@ $backHref = $role === 'owner' ? 'dashboard.php' : '../player/dashboard.php';
                 body: new FormData(form),
                 headers: { Accept: 'application/json' }
             });
-            const result = await response.json();
+            const result = await response.json().catch(() => {
+                if (response.status === 413) throw new Error('Files too large for this server. Each document must be 5 MB or smaller.');
+                throw new SyntaxError();
+            });
             if (!response.ok || !result.success) throw new Error(result.message || 'Application could not be submitted.');
             window.location.assign(result.redirect || 'application.php');
         } catch (error) {
