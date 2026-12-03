@@ -1,8 +1,8 @@
 <?php
 
-require_once __DIR__ . '/../player/player_data.php';
-require_once __DIR__ . '/../owner/owner_data.php';
-require_once __DIR__ . '/../private_storage.php';
+require_once __DIR__ . '/../app/player/player_data.php';
+require_once __DIR__ . '/../app/owner/owner_data.php';
+require_once __DIR__ . '/../app/shared/private_storage.php';
 
 function check(bool $condition, string $message): void
 {
@@ -40,7 +40,7 @@ foreach ([19, 101] as $invalidPercent) {
 }
 
 try {
-    privateStoredFile('../config.php');
+    privateStoredFile('../config/database.php');
     throw new RuntimeException('A path traversal storage key was accepted.');
 } catch (PrivateStorageError) {
 }

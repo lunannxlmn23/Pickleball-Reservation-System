@@ -2,9 +2,31 @@
 
 **Project:** PickleReserve – Reservation Management System  
 **Course:** IT 307 – Event Driven Programming  
-**Status Date:** December 1, 2026
-**Current Branch:** `main`
-**Baseline HEAD:** `4fee213` (`origin/main`); requested integration changes are uncommitted.
+**Status Date:** December 3, 2026
+
+**Current Branch:** `codex/schema-reconcile`
+
+**Baseline HEAD:** `853fc0c`; v3 implementation changes are in the working tree.
+
+## v3 implementation update
+
+- Separated browser entry points and static assets in `public/` from PHP operations and templates in `app/`. Existing page and form URLs are preserved under the new document root. See the [project layout and local launch command](README.md).
+
+### Follow-up review
+
+- Reviewed the eight v3 Player references and refined the shared header, Player sidebar, booking progress, confirmation, discovery cards, and notification preferences. Fixed narrow-screen overflow on Owner onboarding and labeled illustrative court photos.
+- Fixed browser form submissions across all three dashboards. A hidden field named `action` shadowed the form's URL in JavaScript. Verified real browser submissions for Player booking, receipts, and profile, Owner payment instructions, and Admin platform rules.
+- Verified the concurrent booking race on two disposable PHP workers against MySQL 8.0.45. One request obtained the hold and the other returned an availability conflict.
+- Tested the rolling schedule, hold expiry and audit, and reminder deduplication jobs. The [checklist](PLAN_V3_CHECKLIST.md) retains remaining policy decisions and verification gaps.
+
+- Added Player availability, slot selection, reservation review, deposit submission, confirmation, history, profile, and settings views.
+- Player receipt submission uses the existing hold workflow and displays Pending Verification until the assigned Owner confirms the receipt. The reservation never moves money.
+- Added facility payment instructions, Player notification preferences, booking reminders, and login and hold rate limits in migration `20261205_player_experience.sql`.
+- The [v3 checklist](PLAN_V3_CHECKLIST.md) tracks verification and remaining decisions. The [setup notes](IMPLEMENTATION_NOTES.md) cover deployment order and background jobs.
+- The authorized localhost upgrade applied the 20261204 reconciliation and 20261205 Player experience migration to `pickleball_reservation`. A local backup was restore-tested on disposable MySQL first. All 318 schema checks passed, and row counts matched for all 17 original tables.
+- After the upgrade, Admin Disputes, Payments, Platform Rules, Audit Log, and Users and the Player dashboard, booking, and settings pages rendered against the upgraded database with the notification bell available. Notification delivery, unread counts, and account isolation were tested on the disposable restore. There was no active Owner account in the original database for a live dashboard check.
+- Phase 4 reservation reviews and moderation are enabled on localhost. An eligible Player can review a Completed, undisputed booking within 14 days. Assigned Owners can reply once and report a review. Admins can hide a reported review or dismiss the report with a reason. Decisions are audited and send in-app notifications. Public rating placement awaits approval.
+- Role switching, participant count, and the final Player cancellation policy remain on the roadmap.
 
 ---
 

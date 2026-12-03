@@ -5,13 +5,13 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-require_once __DIR__ . '/../owner/schedule_calendar.php';
+require_once __DIR__ . '/../app/owner/schedule_calendar.php';
 
 $db = ownerDb();
 $targets = ownerRows($db, "SELECT c.court_id, MIN(a.owner_id) AS owner_id
     FROM courts c JOIN facilities f ON f.facility_id = c.facility_id
     JOIN facility_owners a ON a.facility_id = f.facility_id AND a.assignment_status = 'Active'
-    JOIN users u ON u.id = a.owner_id AND u.role = 'owner'
+    JOIN users u ON u.id = a.owner_id AND u.role = 'owner' AND u.account_status = 'Active'
     WHERE c.court_status = 'Active' AND f.listing_status = 'Active'
       AND (c.weekly_hours_configured = 1 OR EXISTS (SELECT 1 FROM court_date_hours h WHERE h.court_id = c.court_id))
     GROUP BY c.court_id ORDER BY c.court_id", []);

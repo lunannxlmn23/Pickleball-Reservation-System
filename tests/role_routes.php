@@ -12,14 +12,15 @@ function verify(bool $condition, string $message): void
     }
 }
 
-function request(string $route, array $fixture, int $expected): array
+function request(string $route, array $fixture, int $expected, bool $public = true): array
 {
     global $copy, $checks;
     $mbstring = PHP_OS_FAMILY === 'Windows'
         ? ['-d', 'extension=' . dirname(PHP_BINARY) . '/ext/php_mbstring.dll']
         : (is_file(ini_get('extension_dir') . '/mbstring.so') ? ['-d', 'extension=mbstring'] : []);
     $process = proc_open([PHP_BINARY, '-n', ...$mbstring, '-d', 'display_errors=stderr', '-d', 'session.save_path=' . $copy,
-        __DIR__ . '/role_routes_fixture.php', $copy . '/' . $route, json_encode($fixture, JSON_THROW_ON_ERROR)],
+        __DIR__ . '/role_routes_fixture.php', $copy . ($public ? '/public/' : '/') . $route,
+        json_encode($fixture, JSON_THROW_ON_ERROR), $copy],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     verify(is_resource($process), 'Could not start fixture PHP.');
     fclose($pipes[0]);
@@ -33,8 +34,40 @@ function request(string $route, array $fixture, int $expected): array
     $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
     verify($result['status'] === $expected, "$label expected $expected, got {$result['status']}: $errors " . substr(strip_tags($result['body']), -550));
     verify(!preg_match('/(?:Warning|Fatal error|Deprecated):/', $result['body'] . $errors), "$label emitted a PHP diagnostic: $errors");
+    if ($public && $expected === 200) {
+        if (($fixture['method'] ?? 'GET') === 'GET') {
+            preg_match_all('/\s(?:href|src|action)="([^"]+)"/i', $result['body'], $references);
+            foreach ($references[1] as $reference) {
+                verifyPublicPath($route, $reference);
+            }
+        } else {
+            $body = json_decode($result['body'], true, 512, JSON_THROW_ON_ERROR);
+            if (isset($body['redirect'])) {
+                verifyPublicPath($route, $body['redirect']);
+            }
+        }
+    }
     ++$checks;
     return $result;
+}
+
+function verifyPublicPath(string $route, string $reference): void
+{
+    global $root;
+    $parts = parse_url(html_entity_decode($reference, ENT_QUOTES, 'UTF-8'));
+    verify($parts !== false, "Invalid URL on $route: $reference");
+    if (isset($parts['scheme']) || isset($parts['host'])) {
+        return;
+    }
+    $path = rawurldecode($parts['path'] ?? '');
+    if ($path === '') {
+        return;
+    }
+    $publicRoot = realpath($root . '/public');
+    $base = str_starts_with($path, '/') ? $publicRoot : dirname($publicRoot . '/' . $route);
+    $target = realpath($base . '/' . ltrim($path, '/'));
+    verify($target !== false && is_file($target) && str_starts_with($target, $publicRoot . DIRECTORY_SEPARATOR),
+        "URL on $route does not resolve to a public file: $reference");
 }
 
 $root = dirname(__DIR__);
@@ -52,22 +85,34 @@ $routes = [
     'owner/application_action.php' => ['POST', ['player'], 403],
     'player/dashboard.php' => ['GET', ['player'], 200],
     'player/actions.php' => ['POST', ['player'], 503], // Fixture advertises no booking migrations.
+    'player/account_action.php' => ['POST', ['player'], 403],
+    'player/payment_receipt.php' => ['GET', ['player'], 404],
 ];
-$helpers = ['admin/admin_data.php', 'owner/owner_data.php', 'player/player_data.php',
-    'owner/schedule_calendar.php', 'owner/court_operations.php', 'owner/reservation_operations.php', 'owner/owner_controls.php',
-    'player/disputes.php', 'admin/operations.php', 'admin/operation_views.php'];
-$files = [...array_keys($routes), ...$helpers, 'auth.php', 'notifications.php', 'notification_read.php',
-    'assets/dashboard_layout.php', 'assets/icons.php'];
+$helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owner_data.php', 'app/player/player_data.php',
+    'app/owner/schedule_calendar.php', 'app/owner/court_operations.php', 'app/owner/reservation_operations.php', 'app/views/owner/controls.php',
+    'app/player/disputes.php', 'app/player/account.php', 'app/views/player/dashboard.php', 'app/admin/operations.php', 'app/views/admin/operations.php'];
+$files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
+    ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'public/notification_read.php',
+    'app/views/shared/dashboard_layout.php', 'app/views/shared/icons.php', 'app/shared/request_limits.php',
+    'app/shared/request_path.php', 'app/shared/reviews.php', 'public/index.php', 'public/landing_page.php', 'public/login.php', 'public/register.php'];
+$directories = [];
 verify(mkdir($copy, 0700), 'Could not create fixture directory.');
 try {
-    foreach (['admin', 'owner', 'player', 'assets'] as $dir) {
-        verify(mkdir($copy . '/' . $dir), "Could not create $dir.");
-    }
     foreach ($files as $file) {
+        $dir = dirname($file);
+        if (!is_dir("$copy/$dir")) {
+            verify(mkdir("$copy/$dir", 0700, true), "Could not create $dir.");
+        }
+        while ($dir !== '.') {
+            $directories[$dir] = true;
+            $dir = dirname($dir);
+        }
         verify(copy($root . '/' . $file, $copy . '/' . $file), "Could not copy $file.");
     }
-    file_put_contents($copy . '/config.php', '<?php $conn = new mysqli();');
-    file_put_contents($copy . '/private_storage.php', <<<'PHP'
+    verify(mkdir($copy . '/config', 0700), 'Could not create fixture config directory.');
+    $directories['config'] = true;
+    file_put_contents($copy . '/config/database.php', '<?php $conn = new mysqli();');
+    file_put_contents($copy . '/app/shared/private_storage.php', <<<'PHP'
 <?php
 class PrivateStorageError extends RuntimeException
 {
@@ -83,6 +128,9 @@ function storeOwnerApplicationDocument(array $file): string
 }
 function removePrivateStoredFile(string $key): void {}
 PHP);
+    foreach (['index.php', 'landing_page.php', 'login.php', 'register.php'] as $route) {
+        request($route, [], 200);
+    }
     foreach ($routes as $route => [$method, $allowed, $allowedStatus]) {
         foreach ([null, 'admin', 'owner', 'player'] as $role) {
             if ($route === 'owner/application_action.php') {
@@ -98,7 +146,7 @@ PHP);
         }
     }
     foreach ($helpers as $route) {
-        request($route, ['role' => 'player'], 404);
+        request($route, ['role' => 'player'], 404, false);
     }
     $markOne = ['action' => 'mark_one', 'notification_id' => '14', 'csrf_token' => 'fixture-token'];
     foreach (['admin', 'owner', 'player'] as $role) {
@@ -125,10 +173,40 @@ PHP);
             request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
         }
     }
-    request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 404);
+    $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
+    verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');
+    request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports', 'status' => 'invalid']], 400);
+    request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'reviews', 'facility' => 11]], 200);
+    request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'reviews', 'facility' => 21]], 404);
     foreach (['admin', 'owner', 'player'] as $role) {
         request("$role/dashboard.php", ['role' => $role, 'suspended' => true], 403);
+        $page = request("$role/dashboard.php", [
+            'role' => $role,
+            'missing_notifications' => true,
+            'query' => $role === 'admin' ? ['view' => 'users'] : [],
+        ], 200);
+        verify(str_contains($page['body'], 'Notifications unavailable until the database is upgraded.'),
+            "$role must load independent data and report missing notifications.");
     }
+    $partial = request('admin/dashboard.php', ['role' => 'admin', 'missing_disputes' => true], 200);
+    verify(str_contains($partial['body'], 'Dispute data requires a database upgrade.'),
+        'The Admin overview must preserve independent metrics when disputes are unavailable.');
+    $partial = request('admin/dashboard.php', [
+        'role' => 'admin', 'missing_disputes' => true, 'query' => ['view' => 'disputes'],
+    ], 503);
+    verify(str_contains($partial['body'], 'This page requires a database upgrade.'),
+        'The Admin dashboard must report its missing required schema.');
+    foreach (['platform_rules' => 'missing_settings', 'audit_log' => 'missing_audit'] as $view => $condition) {
+        $partial = request('admin/dashboard.php', ['role' => 'admin', $condition => true, 'query' => ['view' => $view]], 503);
+        verify(str_contains($partial['body'], 'This page requires a database upgrade.'),
+            "$view must report missing required schema.");
+    }
+    $payments = request('admin/dashboard.php', [
+        'role' => 'admin', 'missing_refunds' => true, 'query' => ['view' => 'payments'],
+    ], 200);
+    verify(str_contains($payments['body'], '₱150.00') && str_contains($payments['body'], 'Refund tracking requires a database upgrade.')
+        && !str_contains($payments['body'], 'No refunds due across facilities.'),
+        'Payments must show verified totals and distinguish unavailable refunds from an empty result.');
     request('player/actions.php', ['role' => 'player', 'method' => 'POST', 'suspended' => true,
         'post' => ['action' => 'create_hold', 'csrf_token' => 'fixture-token', 'schedule_id' => '13']], 403);
     foreach (['courts', 'schedules', 'reservations', 'refunds_due', 'settings', 'earnings'] as $view) {
@@ -240,20 +318,20 @@ PHP);
             'post' => ['action' => 'delete_reservation', 'id' => '14', 'csrf_token' => 'fixture-token']], 400);
         verify($result['writes'] === [], 'Delete request may never write.');
     }
-    foreach (['admin', 'owner', 'player', 'cron'] as $dir) {
+    foreach (['app/admin', 'app/owner', 'app/player', 'public/admin', 'public/owner', 'public/player', 'cron'] as $dir) {
         foreach (glob("$root/$dir/*.php") as $file) {
             verify(!preg_match('/\b(?:DELETE|TRUNCATE|DROP)\s+(?:\w+\s+){0,4}[`"]?reservations\b/i', file_get_contents($file)),
                 "Found a reservation deletion path in $file.");
         }
     }
-    require_once $root . '/owner/owner_data.php';
+    require_once $root . '/app/owner/owner_data.php';
     verify(!ownerCanCancelReservation('Held', $future, $future, $future), 'Held expires at the exact expiry time.');
     verify(!ownerCanCancelReservation('Confirmed', null, $future, $future), 'Confirmed is locked at the exact start time.');
     $ddl = file_get_contents($root . '/database/migrations/20261202_owner_reservation_cancellation.sql');
     verify(str_contains($ddl, 'BEFORE DELETE ON reservations') && str_contains($ddl, "SIGNAL SQLSTATE '45000'"), 'Schema must reject row deletion.');
     echo "$checks request cases passed, plus exact time-boundary, audit, and deletion checks.\n";
 } finally {
-    foreach ([...$files, 'config.php', 'private_storage.php'] as $file) {
+    foreach ([...$files, 'config/database.php', 'app/shared/private_storage.php'] as $file) {
         if (is_file("$copy/$file")) {
             unlink("$copy/$file");
         }
@@ -261,7 +339,9 @@ PHP);
     foreach (glob("$copy/sess_*") as $session) {
         unlink($session);
     }
-    foreach (['admin', 'owner', 'player', 'assets'] as $dir) {
+    $directoryNames = array_keys($directories);
+    rsort($directoryNames, SORT_STRING);
+    foreach ($directoryNames as $dir) {
         if (is_dir("$copy/$dir")) {
             rmdir("$copy/$dir");
         }

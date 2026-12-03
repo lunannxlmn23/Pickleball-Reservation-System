@@ -43,6 +43,15 @@ class mysqli
     {
         global $fixture;
         $sql = preg_replace('/\s+/', ' ', trim($sql));
+        if ((($fixture['missing_notifications'] ?? false) && str_contains($sql, 'FROM notifications'))
+            || (($fixture['missing_disputes'] ?? false) && str_contains($sql, 'FROM disputes'))
+            || (($fixture['missing_audit'] ?? false) && str_contains($sql, 'FROM audit_logs'))
+            || (($fixture['missing_settings'] ?? false) && str_contains($sql, 'FROM platform_settings'))) {
+            throw new mysqli_sql_exception('Synthetic missing table', 1146);
+        }
+        if (($fixture['missing_refunds'] ?? false) && str_contains($sql, 'r.refund_required_at')) {
+            throw new mysqli_sql_exception('Synthetic missing refund column', 1054);
+        }
         if (isset($fixture['application_sql_error']) && str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
             throw new mysqli_sql_exception('Synthetic error', $fixture['application_sql_error']);
         }
@@ -55,7 +64,8 @@ class mysqli
                 $rows = [['role' => $role, 'id' => $args[0], 'fullname' => 'Synthetic User',
                     'account_status' => ($fixture['suspended'] ?? false) ? 'Suspended' : 'Active']];
             }
-        } elseif (str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
+        } elseif (str_contains($sql, 'FROM owner_applications WHERE user_id = ?')
+            || str_contains($sql, 'FROM owner_applications WHERE user_id=?')) {
             if (isset($fixture['application'])) {
                 $rows = [['application_status' => $fixture['application'], 'application_id' => 1,
                     'rejection_reason' => 'Synthetic reason', 'business_type' => 'individual',
@@ -76,6 +86,8 @@ class mysqli
             if ($args[0] === 14) {
                 $rows = [['facility_id' => 11, 'court_id' => 12, 'schedule_id' => 13]];
             }
+        } elseif (str_starts_with($sql, 'SELECT p.receipt_path FROM payments p') && str_contains($sql, 'r.player_id=?')) {
+            if ($args[1] !== 1) throw new LogicException('Receipt must use the session Player.');
         } elseif (str_starts_with($sql, 'SELECT p.receipt_path FROM payments p')) {
             $this->assertScope($sql, $args, 1);
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.facility_id FROM courts c')) {
@@ -100,6 +112,8 @@ class mysqli
         } elseif (str_contains($sql, 'AS today_count')) {
             $this->assertScope($sql, $args, 5);
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
+        } elseif (str_contains($sql, 'AS upcoming') && str_contains($sql, 'r.player_id=?')) {
+            $rows = [array_fill_keys(['total', 'cancelled', 'upcoming'], 0)];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
             $this->assertScope($sql, $args, 0);
         } elseif (str_starts_with($sql, 'UPDATE notifications SET read_at')) {
@@ -112,8 +126,22 @@ class mysqli
             }
         } elseif (str_contains($sql, 'FROM notifications') && str_contains($sql, 'COUNT(*)')) {
             $rows = [['total' => 0]];
-        } elseif (str_contains($sql, 'AS disputes') && str_contains($sql, 'AS players')) {
-            $rows = [array_fill_keys(['pending','live','players','disputes'], 0)];
+        } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM users WHERE (fullname LIKE')) {
+            $rows = [['total' => 0]];
+        } elseif (str_contains($sql, 'FROM users WHERE (fullname LIKE')) {
+            $rows = [];
+        } elseif (str_contains($sql, 'AS pending') && str_contains($sql, 'AS players')) {
+            $rows = [array_fill_keys(['pending','live','players'], 0)];
+        } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM disputes')) {
+            $rows = [['total' => 0]];
+        } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM review_reports')) {
+            $rows = [['total' => 0]];
+        } elseif (str_contains($sql, 'FROM reservation_reviews v') || str_contains($sql, 'FROM review_reports q')) {
+            $rows = [];
+        } elseif (str_starts_with($sql, 'SELECT facility_id, facility_name FROM facilities ORDER BY')) {
+            $rows = [];
+        } elseif (str_contains($sql, 'AS verified') && str_contains($sql, "p.payment_status = 'Paid'")) {
+            $rows = [['verified' => 2, 'amount' => '150.00', 'pending' => 1]];
         } elseif (str_contains($sql, 'AS active_reservations')) {
             $rows = [array_fill_keys(['reservations', 'active_reservations', 'users', 'active_courts', 'courts'], 0)];
         } elseif (str_contains($sql, 'information_schema.COLUMNS') && ($fixture['booking_ready'] ?? false)) {
@@ -138,6 +166,7 @@ class mysqli
             && !str_contains($sql, 'information_schema.COLUMNS')
             && !str_contains($sql, 'FROM platform_settings')
             && !str_contains($sql, 'FROM notifications')
+            && !str_contains($sql, 'FROM facility_payment_instructions')
             && !str_contains($sql, 'FROM owner_applications a JOIN users u')
             && !str_contains($sql, 'FROM disputes d JOIN reservations')
             && !str_contains($sql, 'FROM court_weekly_hours h')
@@ -174,8 +203,7 @@ $_SERVER['CONTENT_LENGTH'] = $fixture['content_length'] ?? 0;
 $_GET = $fixture['query'] ?? [];
 $_POST = $fixture['post'] ?? [];
 $_FILES = $fixture['files'] ?? [];
-$directory = dirname($entry);
-require_once (is_file($directory . '/auth.php') ? $directory : dirname($directory)) . '/auth.php';
+require_once $argv[3] . '/app/shared/auth.php';
 startAuthSession();
 if (isset($fixture['role'])) {
     $_SESSION = ['user_id' => 1, 'role' => $fixture['role'], 'csrf_token' => 'fixture-token'];

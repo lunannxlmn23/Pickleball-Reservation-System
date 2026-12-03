@@ -47,6 +47,12 @@ reported 38 DDL changes and 8 setting rows inserted. The next run reported
 
 ## Backup and run in MySQL Workbench
 
+If sign-in reports that a database upgrade is required, check the PHP error log
+for `missing=users.account_status`. The status column enforces account suspension
+and must be present for sign-in and dashboard access. Run the read-only schema
+check before deciding whether to apply the reconciliation. Adding the status
+column alone leaves other known gaps, including notification and audit tables.
+
 1. Schedule a maintenance window and stop application writers and
    scheduled booking jobs. In **Server → Data Export**, export the selected
    PickleReserve schema with **Dump Structure and Data** to a self-contained

@@ -4,9 +4,9 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
-require_once __DIR__ . '/../admin/operations.php';
-require_once __DIR__ . '/../player/disputes.php';
-require_once __DIR__ . '/../owner/schedule_calendar.php';
+require_once __DIR__ . '/../app/admin/operations.php';
+require_once __DIR__ . '/../app/player/disputes.php';
+require_once __DIR__ . '/../app/owner/schedule_calendar.php';
 
 $data = realpath($argv[1] ?? '');
 if (!$data || basename($data) !== 'Data' || !preg_match('/^PickleReserve-Cancellation-[a-f0-9]{32}$/', basename(dirname($data)))
@@ -60,6 +60,15 @@ $bookings = array_column(adminRows($db, "SELECT reservation_id, booking_referenc
 
 $db->begin_transaction();
 try {
+    // The browser smoke suite can add paid reservations to the same synthetic facility.
+    // Count the independent fixtures before exercising the Admin mutations.
+    [$startingPayments, $startingRefunds] = adminPaymentsOverview($db, $facility);
+    $additionalRefunds = (int) adminRows($db, "SELECT COUNT(*) AS total FROM reservations r
+        JOIN court_schedules s ON s.schedule_id = r.schedule_id JOIN courts c ON c.court_id = s.court_id
+        WHERE c.facility_id = ? AND r.reservation_status = 'Confirmed' AND s.start_time > UTC_TIMESTAMP()
+        AND r.refund_required = 0", [$facility])[0]['total'];
+    $db->execute_query("UPDATE reservations SET reservation_status = 'Held', hold_expires_at = UTC_TIMESTAMP() + INTERVAL 15 MINUTE
+        WHERE reservation_id = ? AND reservation_status = 'Expired'", [(int) $bookings['PR-DEMO-1']]);
     $end = '2026-01-01 10:00:00';
     verify(playerSchemaCapabilities($db)['booking_ready'] && playerRules($db)['settings_available'],
         'Player holds are enabled on the migrated schema.');
@@ -122,7 +131,8 @@ try {
     action($db, $admin, 'reinstate_listing', ['id' => $facility, 'reason' => 'Synthetic rejected listing review']);
     verify(adminFacility($db, $facility)['listing_status'] === 'Active', 'Admin can reinstate a rejected listing.');
     [$summary, $refunds] = adminPaymentsOverview($db, $facility);
-    verify($refunds['total'] === 2 && (int) $summary['verified'] === 2, 'Payments and refunds aggregate by facility.');
+    verify($refunds['total'] === $startingRefunds['total'] + $additionalRefunds + 1
+        && (int) $summary['verified'] === (int) $startingPayments['verified'] + 1, 'Payments and refunds aggregate by facility.');
 
     action($db, $admin, 'suspend_user', ['id' => $player2, 'reason' => 'Synthetic restriction']);
     $_SESSION['user_id'] = $player2;

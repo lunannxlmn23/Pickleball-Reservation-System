@@ -1,0 +1,95 @@
+<?php
+
+/**
+ * Shared minimalist SVG icon system and brand mark for PickleReserve.
+ * Uniform 24x24 viewBox, 1.75px rounded strokes, zero external icon-font dependencies.
+ */
+
+if (!function_exists('pr_brand_mark')) {
+    function pr_brand_mark(string $variant = 'dark'): string
+    {
+        $bg = $variant === 'light' ? '#0B3022' : 'rgba(255, 255, 255, 0.12)';
+        $paddle = '#FFFFFF';
+        $ball = '#B8E986';
+
+        return '<span class="pr-brand-mark pr-brand-mark--' . htmlspecialchars($variant, ENT_QUOTES, 'UTF-8') . '" aria-hidden="true">'
+            . '<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">'
+            . '<rect width="32" height="32" rx="9" fill="' . $bg . '"/>'
+            . '<rect x="8.5" y="5.5" width="11.5" height="14.5" rx="5.75" fill="' . $paddle . '"/>'
+            . '<rect x="12.5" y="19" width="3.5" height="7.5" rx="1.75" fill="' . $paddle . '"/>'
+            . '<circle cx="22.75" cy="21.25" r="3.75" fill="' . $ball . '"/>'
+            . '<circle cx="21.7" cy="20.4" r="0.6" fill="#0B3022"/>'
+            . '<circle cx="23.8" cy="20.6" r="0.6" fill="#0B3022"/>'
+            . '<circle cx="22.6" cy="22.4" r="0.6" fill="#0B3022"/>'
+            . '</svg>'
+            . '</span>';
+    }
+}
+
+if (!function_exists('pr_icon')) {
+    function pr_icon(string $name, string $class = 'pr-icon', string $ariaLabel = ''): string
+    {
+        static $paths = [
+            'grid' => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+            'calendar' => '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 9.5h18"/>',
+            'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+            'map-pin' => '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.75"/>',
+            'court' => '<rect x="2.5" y="4.5" width="19" height="15" rx="1.5"/><path d="M12 4.5v15M7.5 4.5v15M16.5 4.5v15M2.5 12H7.5M16.5 12h5"/>',
+            'paddle' => '<path d="M14.2 4.2a5.5 5.5 0 0 1 5.6 9.3l-3.7 3.7a2 2 0 0 1-2.8 0l-2.5-2.5a2 2 0 0 1 0-2.8l3.4-7.7Z"/><path d="m10.5 15.5-5 5"/><circle cx="18.5" cy="18.5" r="2.2"/>',
+            'users' => '<path d="M16 20v-1.8a3.7 3.7 0 0 0-3.7-3.7H6.7A3.7 3.7 0 0 0 3 18.2V20"/><circle cx="9.5" cy="7.5" r="3.5"/><path d="M21 20v-1.8a3.7 3.7 0 0 0-2.6-3.54M15.5 4.1a3.5 3.5 0 0 1 0 6.8"/>',
+            'user' => '<path d="M19 20v-1.8A4.2 4.2 0 0 0 14.8 14H9.2A4.2 4.2 0 0 0 5 18.2V20"/><circle cx="12" cy="7.5" r="3.75"/>',
+            'user-circle' => '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.2" r="3"/><path d="M6.8 18.8a6 6 0 0 1 10.4 0"/>',
+            'chart' => '<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
+            'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+            'log-out' => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+            'log-in' => '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/>',
+            'help' => '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.5 2.5 0 1 1 4.4 1.6c-.9 1.1-1.9 1.4-1.9 2.9"/><path d="M12 17h.01"/>',
+            'bell' => '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.75 7.5-2.75 9h17.5c0-1.5-2.75-2.5-2.75-9"/><path d="M10.2 21a2 2 0 0 0 3.6 0"/>',
+            'search' => '<circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.1-4.1"/>',
+            'arrow-right' => '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+            'arrow-left' => '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+            'chevron-left' => '<path d="m15 18-6-6 6-6"/>',
+            'chevron-right' => '<path d="m9 18 6-6-6-6"/>',
+            'check' => '<path d="M20 6 9 17l-5-5"/>',
+            'check-circle' => '<circle cx="12" cy="12" r="9"/><path d="m8.75 12.25 2.25 2.25 4.5-4.75"/>',
+            'x' => '<path d="M18 6 6 18M6 6l12 12"/>',
+            'x-circle' => '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+            'ban' => '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+            'alert-circle' => '<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/>',
+            'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+            'shield-check' => '<path d="M12 2.75 4.5 6v5.75c0 4.7 3.2 8.9 7.5 10 4.3-1.1 7.5-5.3 7.5-10V6L12 2.75Z"/><path d="m9 12.25 2 2 4-4.25"/>',
+            'building' => '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 10h4a1 1 0 0 1 1 1v10"/><path d="M2 21h20M8 7h2M12 7h2M8 11h2M12 11h2M8 15h2M12 15h2"/>',
+            'home' => '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/>',
+            'upload' => '<path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+            'download' => '<path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+            'file-text' => '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+            'external-link' => '<path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+            'eye' => '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.75"/>',
+            'eye-off' => '<path d="M3 3l18 18"/><path d="M10.6 5.6A9.8 9.8 0 0 1 12 5.5c6.5 0 10 6.5 10 6.5a17 17 0 0 1-3.1 4.1"/><path d="M6.5 6.8A16.5 16.5 0 0 0 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"/>',
+            'copy' => '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+            'rotate-ccw' => '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+            'sun' => '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+            'sunset' => '<path d="M12 3v3M5.6 8.6l2.1 2.1M18.4 8.6l-2.1 2.1M3 16h18M7 16a5 5 0 0 1 10 0M5 20h14"/>',
+            'plus' => '<path d="M12 5v14M5 12h14"/>',
+            'filter' => '<path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z"/>',
+            'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+            'unlock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2.1"/>',
+            'edit' => '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5Z"/>',
+            'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
+            'zap' => '<path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12L13 2Z"/>',
+            'smartphone' => '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18h2"/>',
+            'phone' => '<path d="M21 16.2v2.6a2 2 0 0 1-2.2 2 19.6 19.6 0 0 1-8.5-3 19.2 19.2 0 0 1-5.9-5.9 19.6 19.6 0 0 1-3-8.6A2 2 0 0 1 3.4 1h2.6a2 2 0 0 1 2 1.7c.14 1 .39 1.98.73 2.92a2 2 0 0 1-.45 2.1l-1.1 1.1a15.8 15.8 0 0 0 5.9 5.9l1.1-1.1a2 2 0 0 1 2.1-.45c.94.34 1.92.59 2.92.73A2 2 0 0 1 21 16.2Z"/>',
+            'briefcase' => '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>',
+            'credit-card' => '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6.5 15h3.5"/>',
+            'sliders' => '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>',
+        ];
+
+        $body = $paths[$name] ?? '';
+        $cls = htmlspecialchars($class, ENT_QUOTES, 'UTF-8');
+        $aria = $ariaLabel !== ''
+            ? 'role="img" aria-label="' . htmlspecialchars($ariaLabel, ENT_QUOTES, 'UTF-8') . '"'
+            : 'aria-hidden="true"';
+
+        return '<svg class="' . $cls . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" ' . $aria . '>' . $body . '</svg>';
+    }
+}

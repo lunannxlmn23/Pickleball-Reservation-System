@@ -14,7 +14,7 @@ if (!$socket) throw new RuntimeException('Could not reserve a test port.');
 $address = stream_socket_get_name($socket, false);
 fclose($socket);
 
-file_put_contents($web . '/index.php', '<?php require ' . var_export(dirname(__DIR__) . '/private_storage.php', true) . ';' . <<<'PHP'
+file_put_contents($web . '/index.php', '<?php require ' . var_export(dirname(__DIR__) . '/app/shared/private_storage.php', true) . ';' . <<<'PHP'
 
 header('Content-Type: application/json');
 try {

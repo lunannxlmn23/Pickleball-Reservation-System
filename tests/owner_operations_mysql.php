@@ -5,8 +5,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-require_once __DIR__ . '/../owner/schedule_calendar.php';
-require_once __DIR__ . '/../player/player_data.php';
+require_once __DIR__ . '/../app/owner/schedule_calendar.php';
+require_once __DIR__ . '/../app/player/player_data.php';
 
 // The launcher verifies the process and listener before giving this test its data directory.
 $expected = realpath($argv[1] ?? '');

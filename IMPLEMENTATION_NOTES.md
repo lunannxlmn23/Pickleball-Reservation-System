@@ -1,6 +1,6 @@
 # PickleReserve Implementation Notes
 
-Updated: December 1, 2026
+The December 1, 2026 notes below document earlier decisions. See **PickleReserve v3 setup** for current deployment instructions.
 
 ## Business choices kept from the existing project
 
@@ -53,3 +53,34 @@ After reconciliation, set `PICKLERESERVE_PRIVATE_STORAGE` to a restricted path o
 ## Gateway adapter status
 
 No payment gateway is configured. The implementation keeps the existing manual verification workflow and does not fake successful payments. A provider adapter and validated idempotent webhook still need to be selected and configured before automatic payment confirmation or automated refunds can be offered.
+# PickleReserve v3 setup
+
+Serve only the `public/` directory. Run `php -S 127.0.0.1:8000 -t public` from the project root for local review. PHP modules load `config/database.php` by filesystem path. See the [project layout](README.md).
+
+Use PHP with `mysqli`, `mbstring`, and `fileinfo`, plus MySQL 8.0. Configure the application database account on the target deployment. Use a separate application copy and configuration for local validation. Keep `PICKLERESERVE_PRIVATE_STORAGE` on an absolute, writable path outside the web root. Set PHP upload limits to permit 5 MB per file and enough room for the two-file Owner application and multipart overhead. For example, use `upload_max_filesize=5M` and `post_max_size=12M`.
+
+1. Back up the target schema and data and rehearse against a disposable copy. Bring the schema through the 20261204 migrations or follow [the reconciliation notes](database/RECONCILE_20261204.md) for an existing installation.
+2. Apply `database/migrations/20261205_player_experience.sql` before enabling the v3 settings, manual payment instructions, reminders, and login and hold rate limits. This migration creates four independent tables. It preserves existing reservation rows and snapshots.
+3. Set manual deposit instructions under Owner Settings for each active facility. Players with a live hold can read those instructions. A receipt submission remains Pending until the assigned Owner verifies it.
+4. Configure the following CLI jobs in cron or Windows Task Scheduler. Use the deployment PHP binary, a working directory at the application root, and the same application configuration as the web server. Capture job exit codes and logs.
+
+| Script | Suggested interval | Effect |
+| --- | --- | --- |
+| `php cron/expire_holds.php` | Every minute | Expires eligible unpaid holds and audits transitions. |
+| `php cron/send_booking_reminders.php` | Every minute | Sends one in-app reminder per eligible upcoming confirmation and prunes old rate-limit counters. |
+| `php cron/generate_owner_slots.php` | Daily | Refreshes the rolling Owner schedule window. |
+
+The default reminder preference is off. Players can select a reminder lead time under Settings. Booking confirmation and Owner cancellation alerts default to on. Governance and dispute notices remain available independently of these preferences. Use the deployment's web server to deny direct access to configuration, SQL, documentation, and test paths, and serve the site over HTTPS.
+
+## Windows scheduler and deployment review
+
+### Reviews & Reports
+
+After the 20261204 reconciliation, apply `database/migrations/20261206_reviews_and_reports.sql` to the selected PickleReserve schema. The script can be rerun on a compatible schema and adds two tables. It leaves existing reservations untouched. Verify that an eligible Player can submit a review, the assigned Owner can report it from **Reviews**, and the Admin can resolve it from **Reviews & Reports**. Rollback after real reviews have been collected should use the backup and preserve any new review and moderation records for recovery.
+
+- In Task Scheduler, create one task per CLI job. Set **Program/script** to the absolute PHP CLI executable, **Add arguments** to the quoted absolute script path, and **Start in** to the application directory. Run with a dedicated account that can read the deployment configuration and write to the designated log directory.
+- Use a one-minute repeating trigger for expiry and reminders, and a daily trigger for slot generation. Set each task to skip a new instance when its previous run is still executing. Enable task history and capture standard output and standard error to a restricted location if you use a task wrapper. Investigate any nonzero exit code, then rerun against the same verified environment.
+- Before rollout, confirm the DB target, verify a restorable schema and data backup plus private uploads, and put application writers and jobs into maintenance. Rehearse on a disposable copy. Keep the previous application revision and deployment configuration available.
+- In MySQL Workbench, select and independently verify the intended schema, enable **Stop script execution on error**, then run the ordered reconciliation and schema checks described in the [reconciliation runbook](database/RECONCILE_20261204.md). Apply `20261205_player_experience.sql` after verification. Confirm the four new tables have their expected keys and that existing users, bookings, and schema checks are intact. The follow-up UI review adds no migration.
+- Smoke-test an existing account in each role and check private assets and scheduled jobs before reopening traffic. Never run development fixtures on production.
+- MySQL DDL commits implicitly. If rollout fails, stop writers and jobs, preserve the failed state for diagnosis, and restore the verified pre-deployment backup alongside the previous application revision and private upload state. Verify users, reservations, and files before reopening. Assess the impact of any writes made since the backup before restoring.

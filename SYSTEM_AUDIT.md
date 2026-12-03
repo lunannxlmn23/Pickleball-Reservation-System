@@ -22,7 +22,7 @@ Audit date: December 1, 2026. The live MySQL schema was inspected with read-only
 | Reviews, disputes, payouts, audit, notifications | Not implemented | No corresponding live tables or workflows were found. |
 | Frontend and responsiveness | Partially implemented | Forest-green/lime styling exists. Admin has a responsive sidebar; Owner has a basic responsive table layout. Player pages are absent. Shared styling is limited and some dashboard styles are inline. |
 | Database migrations | Needs correction | The live schema is now in a partial state: `Held` and some new columns are present, while `agreed_amount`, other rejection fields, settings, and audit tables are absent. The existing migration sequence is not safe to rerun as written. Reconcile before application use. |
-| Configuration and uploads | Needs correction | Database credentials are configured in tracked `config.php`. New upload routes require `PICKLERESERVE_PRIVATE_STORAGE` outside the public web root. Authorization-evidence upload is still missing. |
+| Configuration and uploads | Needs correction | Database settings were stored in root `config.php` at audit time. The current file is `config/database.php`. New upload routes require `PICKLERESERVE_PRIVATE_STORAGE` outside the public web root. Authorization-evidence upload is still missing. |
 
 ## Live schema inventory
 

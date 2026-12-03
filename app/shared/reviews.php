@@ -1,0 +1,73 @@
+<?php
+
+require_once __DIR__ . '/notifications.php';
+
+final class ReviewError extends RuntimeException {}
+
+function reviewText(string $field, int $limit, string $label): string
+{
+    $value = trim(postString($field));
+    if ($value === '' || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $limit
+        || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value)) {
+        throw new ReviewError("Enter $label of 1 to $limit characters.", 400);
+    }
+    return $value;
+}
+
+function reviewEligible(mysqli $db, int $player, int $reservation): bool
+{
+    return (bool) $db->execute_query("SELECT 1 FROM reservations r
+        WHERE r.reservation_id = ? AND r.player_id = ? AND r.reservation_status = 'Completed'
+          AND r.completed_at <= UTC_TIMESTAMP() AND r.completed_at > UTC_TIMESTAMP() - INTERVAL 14 DAY
+          AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.reservation_id = r.reservation_id)
+          AND NOT EXISTS (SELECT 1 FROM reservation_reviews v WHERE v.reservation_id = r.reservation_id)",
+        [$reservation, $player])->fetch_row();
+}
+
+function submitReservationReview(mysqli $db, int $player, int $reservation, int $rating, string $body): void
+{
+    if (!$db->execute_query("SELECT id FROM users WHERE id = ? AND role = 'player' AND account_status = 'Active' FOR UPDATE", [$player])->fetch_row()
+        || !$db->execute_query('SELECT reservation_id FROM reservations WHERE reservation_id = ? AND player_id = ? FOR UPDATE',
+            [$reservation, $player])->fetch_row()) {
+        throw new ReviewError('Reservation not found.', 404);
+    }
+    if (!reviewEligible($db, $player, $reservation)) {
+        throw new ReviewError('This reservation is no longer eligible for a review.', 409);
+    }
+    $db->execute_query('INSERT INTO reservation_reviews (reservation_id, rating, body) VALUES (?, ?, ?)',
+        [$reservation, $rating, $body]);
+}
+
+function ownerReviewRows(mysqli $db, int $owner, int $facility): array
+{
+    return $db->execute_query("SELECT v.review_id, v.rating, v.body, v.owner_reply, f.facility_name, c.court_name,
+        q.report_id, q.decision FROM reservation_reviews v JOIN reservations r ON r.reservation_id=v.reservation_id
+        JOIN court_schedules s ON s.schedule_id=r.schedule_id JOIN courts c ON c.court_id=s.court_id
+        JOIN facilities f ON f.facility_id=c.facility_id JOIN facility_owners a ON a.facility_id=f.facility_id
+        LEFT JOIN review_reports q ON q.review_id=v.review_id
+        WHERE a.owner_id=? AND a.facility_id=? AND a.assignment_status='Active'
+        ORDER BY v.review_id DESC LIMIT 100", [$owner, $facility])->fetch_all(MYSQLI_ASSOC);
+}
+
+function ownerReviewAction(mysqli $db, int $owner, int $review, string $action, string $text): int
+{
+    $facility = $db->execute_query("SELECT c.facility_id FROM reservation_reviews v
+        JOIN reservations r ON r.reservation_id=v.reservation_id JOIN court_schedules s ON s.schedule_id=r.schedule_id
+        JOIN courts c ON c.court_id=s.court_id JOIN facility_owners a ON a.facility_id=c.facility_id
+        WHERE v.review_id=? AND a.owner_id=? AND a.assignment_status='Active'", [$review, $owner])->fetch_row();
+    if (!$facility) throw new ReviewError('Review not found.', 404);
+    ownerLockFacility($db, $owner, (int) $facility[0]);
+    $row = $db->execute_query('SELECT owner_reply FROM reservation_reviews WHERE review_id=? FOR UPDATE', [$review])->fetch_assoc();
+    $report = $db->execute_query('SELECT report_id, decision FROM review_reports WHERE review_id=? FOR UPDATE', [$review])->fetch_assoc();
+    if ($report && ($action === 'report_review' || $report['decision'] === 'hidden')) {
+        throw new ReviewError('This review has already been reported or hidden.', 409);
+    }
+    if ($action === 'report_review') {
+        $db->execute_query('INSERT INTO review_reports (review_id, reported_by, reason) VALUES (?, ?, ?)', [$review, $owner, $text]);
+    } else {
+        if ($row['owner_reply'] !== null) throw new ReviewError('An Owner reply has already been posted.', 409);
+        $db->execute_query('UPDATE reservation_reviews SET owner_reply=?, replied_by=?, replied_at=UTC_TIMESTAMP() WHERE review_id=?',
+            [$text, $owner, $review]);
+    }
+    return (int) $facility[0];
+}
