@@ -30,14 +30,14 @@ $escapeApplicationField = static fn (string $value): string => htmlspecialchars(
 <div class="pr-form-grid-2">
     <div class="pr-upload-zone">
         <label class="pr-field">
-            <span>Business Document (JPG, PNG, or PDF Â· max 5 MB)</span>
+            <span>Business Document (JPG, PNG, or PDF &middot; max 5 MB)</span>
             <input class="pr-input" type="file" name="business_document" accept="image/jpeg,image/png,application/pdf" required>
         </label>
     </div>
 
     <div class="pr-upload-zone">
         <label class="pr-field">
-            <span>Facility Document (JPG, PNG, or PDF Â· max 5 MB)</span>
+            <span>Facility Document (JPG, PNG, or PDF &middot; max 5 MB)</span>
             <input class="pr-input" type="file" name="facility_document" accept="image/jpeg,image/png,application/pdf" required>
         </label>
     </div>
