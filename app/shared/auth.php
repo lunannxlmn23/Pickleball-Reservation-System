@@ -10,6 +10,17 @@ const DASHBOARD_ROUTES = [
 
 const AUTH_PASSWORD_ALGORITHM = PASSWORD_BCRYPT;
 const AUTH_BCRYPT_MAX_BYTES = 72;
+const OWNER_APPLICATION_ROUTE = 'owner/application.php';
+
+function hasOwnerOnboardingIntent(): bool
+{
+    return ($_SESSION['owner_onboarding_expires'] ?? 0) > time();
+}
+
+function ownerOnboardingRequested(mixed $value): bool
+{
+    return $value === '1' && hasOwnerOnboardingIntent();
+}
 
 function startAuthSession(): void
 {

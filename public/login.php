@@ -1,6 +1,10 @@
 <?php
-require_once __DIR__ . '/../app/shared/request_path.php';
+require_once __DIR__ . '/../app/shared/auth.php';
 require_once __DIR__ . '/../app/views/shared/icons.php';
+startAuthSession();
+header('Cache-Control: no-store');
+$ownerOnboarding = ownerOnboardingRequested($_GET['onboarding'] ?? null);
+session_write_close();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -52,9 +56,10 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
 
                 <p class="form-eyebrow">Welcome back</p>
                 <h2>Sign in to PickleReserve</h2>
-                <p class="form-subtext">Access your court reservations, schedules, or management dashboard.</p>
+                <p class="form-subtext"><?= $ownerOnboarding ? 'Sign in or create an account to continue to the Owner application.' : 'Access your court reservations, schedules, or management dashboard.' ?></p>
 
                 <form id="loginForm" class="login-form" method="post" action="login_process.php" novalidate>
+                    <?php if ($ownerOnboarding): ?><input type="hidden" name="owner_onboarding" value="1"><?php endif; ?>
 
                     <div class="form-group">
                         <label for="username">Username</label>
@@ -100,7 +105,7 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
 
                     <!-- This button is the login click event source. -->
                     <button type="submit" class="btn-login" id="loginButton">Log In</button>
-                    <p class="form-switch">New to PickleReserve? <a href="register.php">Create an account</a></p>
+                    <p class="form-switch">New to PickleReserve? <a href="register.php<?= $ownerOnboarding ? '?as=owner' : '' ?>">Create an account</a></p>
 
                 </form>
 

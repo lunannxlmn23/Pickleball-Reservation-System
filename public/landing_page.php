@@ -59,7 +59,6 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
                             <span>Get Started</span>
                             <?= pr_icon('arrow-right', 'icon') ?>
                         </a>
-                        <a class="button button-outline" href="login.php">Log In</a>
                     </div>
                 </div>
             </div>
@@ -220,10 +219,9 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
                 <p>Join PickleReserve and reserve your next pickleball session today.</p>
                 <div class="cta-actions">
                     <a class="button button-light" href="register.php">
-                        <span>Create Account</span>
+                        <span>Get Started</span>
                         <?= pr_icon('arrow-right', 'icon') ?>
                     </a>
-                    <a class="button button-outline" href="login.php">Sign In</a>
                 </div>
             </div>
         </section>

@@ -94,7 +94,9 @@ $helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owne
 $files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
     ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'public/notification_read.php',
     'app/views/shared/dashboard_layout.php', 'app/views/shared/icons.php', 'app/shared/request_limits.php',
-    'app/shared/request_path.php', 'app/shared/reviews.php', 'public/index.php', 'public/landing_page.php', 'public/login.php', 'public/register.php'];
+    'app/shared/request_path.php', 'app/shared/reviews.php', 'public/index.php', 'public/landing_page.php', 'public/login.php',
+    'public/register.php', 'public/list_your_courts.php', 'app/owner/application_fields.php',
+    'app/views/owner/application_fields.php'];
 $directories = [];
 verify(mkdir($copy, 0700), 'Could not create fixture directory.');
 try {
@@ -131,6 +133,17 @@ PHP);
     foreach (['index.php', 'landing_page.php', 'login.php', 'register.php'] as $route) {
         request($route, [], 200);
     }
+    foreach (['login.php', 'register.php'] as $route) {
+        $page = request($route, ['query' => ['onboarding' => '1']], 200);
+        verify(!str_contains($page['body'], 'name="owner_onboarding"'),
+            'The query parameter alone must not establish an onboarding intent.');
+    }
+    $choice = request('register.php', [], 200);
+    verify(str_contains($choice['body'], 'Register as a Player') && str_contains($choice['body'], 'Register as an Owner'),
+        'Registration must offer both paths.');
+    $ownerSignup = request('register.php', ['query' => ['as' => 'owner']], 200);
+    verify(str_contains($ownerSignup['body'], 'action="owner_register_process.php"')
+        && str_contains($ownerSignup['body'], 'name="facility_document"'), 'Direct Owner registration includes verification documents.');
     foreach ($routes as $route => [$method, $allowed, $allowedStatus]) {
         foreach ([null, 'admin', 'owner', 'player'] as $role) {
             if ($route === 'owner/application_action.php') {

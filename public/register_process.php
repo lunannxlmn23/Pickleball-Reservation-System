@@ -1,32 +1,13 @@
 <?php
 
 require_once __DIR__ . '/../app/shared/auth.php';
+require_once __DIR__ . '/../app/shared/registration.php';
 
 runAuthPost(static function (): void {
-    $fullname = trim(postString('fullname'));
-    // Keep registration fields distinct from the database connection variables.
-    $appUsername = trim(postString('username'));
-    $email = trim(postString('email'));
-    $plainPassword = postString('password');
-    $confirmPassword = postString('confirm_password');
-
-    if ($fullname === '' || $appUsername === '' || $email === '' || $plainPassword === '' || $confirmPassword === '') {
-        authResponse(400, false, 'Please complete all fields.');
-    }
-    if (!preg_match('/\A.{1,200}\z/u', $fullname) || str_contains($fullname, "\0")) {
-        authResponse(400, false, 'Please enter a valid full name of up to 200 characters.');
-    }
-    if (!preg_match('/\A[A-Za-z0-9_]{3,50}\z/', $appUsername)) {
-        authResponse(400, false, 'Username must be 3–50 characters and contain only letters, numbers, or underscores.');
-    }
-    if (strlen($email) > 200 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        authResponse(400, false, 'Please enter a valid email address.');
-    }
-    if (strlen($plainPassword) < 8 || strlen($plainPassword) > AUTH_BCRYPT_MAX_BYTES || str_contains($plainPassword, "\0")) {
-        authResponse(400, false, 'Use a password between 8 and ' . AUTH_BCRYPT_MAX_BYTES . ' bytes with no null characters.');
-    }
-    if ($plainPassword !== $confirmPassword) {
-        authResponse(400, false, 'Passwords do not match.');
+    try {
+        [$fullname, $appUsername, $email, $plainPassword] = registrationFields();
+    } catch (RegistrationError $error) {
+        authResponse(400, false, $error->getMessage());
     }
 
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);

@@ -108,7 +108,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (typeof result.role !== 'string' || dashboardRoutes[result.role] !== result.redirect) {
+            const ownerApplication = form.elements.namedItem('owner_onboarding')?.value === '1'
+                && ['player', 'owner'].includes(result.role) && result.redirect === 'owner/application.php';
+            if (!ownerApplication && (!Object.hasOwn(dashboardRoutes, result.role) || dashboardRoutes[result.role] !== result.redirect)) {
                 showAlert('Invalid dashboard redirect.', 'error');
                 return;
             }

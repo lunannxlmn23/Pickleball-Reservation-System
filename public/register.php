@@ -1,6 +1,24 @@
 <?php
-require_once __DIR__ . '/../app/shared/request_path.php';
+require_once __DIR__ . '/../app/shared/auth.php';
 require_once __DIR__ . '/../app/views/shared/icons.php';
+startAuthSession();
+header('Cache-Control: no-store');
+$ownerOnboarding = ownerOnboardingRequested($_GET['onboarding'] ?? null);
+$mode = $_GET['as'] ?? null;
+$isOwner = $mode === 'owner';
+$showForm = $isOwner || $mode === 'player';
+if ($isOwner && !empty($_SESSION['user_id'])) {
+    $role = $_SESSION['role'] ?? '';
+    header('Location: ' . ($role === 'admin' ? DASHBOARD_ROUTES['admin'] : OWNER_APPLICATION_ROUTE), true, 303);
+    exit;
+}
+if ($isOwner) {
+    $_SESSION['owner_registration_csrf'] ??= bin2hex(random_bytes(32));
+    $ownerToken = $_SESSION['owner_registration_csrf'];
+    $ownerError = $_SESSION['owner_registration_error'] ?? '';
+    unset($_SESSION['owner_registration_error']);
+}
+session_write_close();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -9,6 +27,7 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PickleReserve | Create Account</title>
     <link rel="stylesheet" href="assets/css/auth.css">
+    <?php if ($isOwner): ?><link rel="stylesheet" href="assets/css/dashboard.css"><?php endif; ?>
 </head>
 <body>
     <div class="page">
@@ -41,15 +60,22 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
                 </a>
 
                 <p class="form-eyebrow">Get started</p>
-                <h2>Create your account</h2>
-                <p class="form-subtext">Join PickleReserve and start booking pickleball courts in minutes.</p>
-
-                <div class="role-note">
-                    <?= pr_icon('info') ?>
-                    <span>New accounts start as Player accounts. Owner and Admin access is granted separately.</span>
+                <?php if (!$showForm): ?>
+                <h2>How will you use PickleReserve?</h2>
+                <p class="form-subtext">Choose how you want to get started.</p>
+                <div class="registration-options">
+                    <a class="btn-login" href="register.php?as=player">Register as a Player</a>
+                    <a class="btn-login" href="register.php?as=owner">Register as an Owner</a>
                 </div>
+                <p class="form-switch">Already have an account? <a href="login.php">Log in</a></p>
+                <?php else: ?>
+                <h2><?= $isOwner ? 'Register as an Owner' : 'Register as a Player' ?></h2>
+                <p class="form-subtext"><?= $isOwner ? 'Create your account and submit your facility application in one step. Owner access starts after Admin approval.' : 'Create an account to find and book courts.' ?></p>
 
-                <form id="registerForm" class="login-form" method="post" action="register_process.php" novalidate>
+                <?php if ($isOwner && $ownerError !== ''): ?><p class="role-note" role="alert"><?= htmlspecialchars($ownerError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+
+                <form id="registerForm" class="login-form" method="post" action="<?= $isOwner ? 'owner_register_process.php' : 'register_process.php' ?>" <?= $isOwner ? 'enctype="multipart/form-data"' : 'novalidate' ?>>
+                    <?php if ($isOwner): ?><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($ownerToken, ENT_QUOTES, 'UTF-8') ?>"><?php endif; ?>
                     <div class="form-group">
                         <label for="fullname">Full name</label>
                         <input type="text" id="fullname" name="fullname" placeholder="Your full name" autocomplete="name" maxlength="200" required>
@@ -91,14 +117,24 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
                         </div>
                     </div>
 
-                    <button type="submit" class="btn-login" id="registerButton">Create Account</button>
-                    <p class="form-switch">Already have an account? <a href="login.php">Log in</a></p>
+                    <?php if ($isOwner): ?>
+                        <?php $applicationFields = []; ?>
+                        <?php require __DIR__ . '/../app/views/owner/application_fields.php'; ?>
+                    <?php endif; ?>
+                    <button type="submit" class="btn-login" id="registerButton"><?= $isOwner ? 'Submit Owner Application' : 'Create Account' ?></button>
+                    <p class="form-switch"><a href="register.php">Change registration option</a></p>
+                    <p class="form-switch">Already have an account? <a href="<?= $isOwner || $ownerOnboarding ? 'list_your_courts.php' : 'login.php' ?>">Log in</a></p>
                 </form>
+                <?php endif; ?>
             </div>
         </section>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="assets/js/register.js"></script>
+    <?php if ($mode === 'player'): ?>
+        <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+        <script src="assets/js/register.js"></script>
+    <?php elseif ($isOwner): ?>
+        <script src="assets/js/owner_registration.js" defer></script>
+    <?php endif; ?>
 </body>
 </html>

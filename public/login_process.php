@@ -101,6 +101,9 @@ runAuthPost(static function (): void {
     }
 
     startAuthSession();
+    $destination = $role !== 'admin' && ownerOnboardingRequested($_POST['owner_onboarding'] ?? null)
+        ? OWNER_APPLICATION_ROUTE
+        : DASHBOARD_ROUTES[$role];
     if (!session_regenerate_id(true)) {
         throw new RuntimeException('Unable to regenerate the session ID.');
     }
@@ -113,6 +116,6 @@ runAuthPost(static function (): void {
 
     authResponse(200, true, 'Login Successful', [
         'role' => $role,
-        'redirect' => DASHBOARD_ROUTES[$role],
+        'redirect' => $destination,
     ]);
 });

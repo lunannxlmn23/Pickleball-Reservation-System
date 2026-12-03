@@ -136,7 +136,7 @@ $applicationLabel = $role === 'player'
                 </div>
                 <p style="margin-bottom:6px;font-weight:600;color:var(--pr-ink);">
                     <?= applicationEscape($application['business_name'] ?? 'Business details submitted') ?>
-                    <span class="pr-muted pr-mono" style="font-weight:400;"> · Submitted <?= applicationEscape($application['application_date']) ?></span>
+                    <span class="pr-muted pr-mono" style="font-weight:400;"> Â· Submitted <?= applicationEscape($application['application_date']) ?></span>
                 </p>
                 <p class="pr-muted">You retain full Player access to browse and reserve courts while our Admin team reviews your verification documents.</p>
             </div>
@@ -170,47 +170,10 @@ $applicationLabel = $role === 'player'
                 <form method="post" action="application_action.php" enctype="multipart/form-data" class="pr-form-stack" data-application-form>
                     <input type="hidden" name="csrf_token" value="<?= applicationEscape($_SESSION['csrf_token']) ?>">
 
-                    <label class="pr-field">
-                        <span>Business or Organization Name</span>
-                        <input class="pr-input" name="business_name" required maxlength="150" placeholder="e.g. Sogod Pickleball Club" value="<?= applicationEscape($application['business_name'] ?? '') ?>">
-                    </label>
-
-                    <div class="pr-form-grid-2">
-                        <label class="pr-field">
-                            <span>Applicant Type</span>
-                            <select class="pr-select" name="business_type" required>
-                                <?php foreach (['individual' => 'Individual', 'company' => 'Company', 'community' => 'Community group', 'other' => 'Other'] as $value => $label): ?>
-                                    <option value="<?= applicationEscape($value) ?>"<?= ($application['business_type'] ?? 'individual') === $value ? ' selected' : '' ?>><?= applicationEscape($label) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-
-                        <label class="pr-field">
-                            <span>Contact Number</span>
-                            <input class="pr-input" name="contact_number" required maxlength="30" autocomplete="tel" placeholder="e.g. 0917 123 4567" value="<?= applicationEscape($application['contact_number'] ?? '') ?>">
-                        </label>
-                    </div>
-
-                    <label class="pr-field">
-                        <span>Business or Facility Address</span>
-                        <textarea class="pr-textarea" name="business_address" required maxlength="500" placeholder="Street address, barangay, and municipality"><?= applicationEscape($application['business_address'] ?? '') ?></textarea>
-                    </label>
-
-                    <div class="pr-form-grid-2">
-                        <div class="pr-upload-zone">
-                            <label class="pr-field">
-                                <span>Business Document (JPG, PNG, or PDF · max 5 MB)</span>
-                                <input class="pr-input" type="file" name="business_document" accept="image/jpeg,image/png,application/pdf" required>
-                            </label>
-                        </div>
-
-                        <div class="pr-upload-zone">
-                            <label class="pr-field">
-                                <span>Facility Document (JPG, PNG, or PDF · max 5 MB)</span>
-                                <input class="pr-input" type="file" name="facility_document" accept="image/jpeg,image/png,application/pdf" required>
-                            </label>
-                        </div>
-                    </div>
+                    <?php
+                    $applicationFields = $application ?? [];
+                    require __DIR__ . '/../../app/views/owner/application_fields.php';
+                    ?>
 
                     <div class="pr-form-actions" style="padding-top:16px;border-top:1px solid var(--pr-border);">
                         <a class="pr-btn pr-btn--secondary" href="<?= applicationEscape($backHref) ?>">Cancel</a>

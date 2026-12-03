@@ -357,6 +357,18 @@ body {
     transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
+.registration-options {
+    display: grid;
+    gap: 12px;
+    margin-block: 20px;
+}
+
+.registration-options .btn-login {
+    display: grid;
+    place-items: center;
+    text-decoration: none;
+}
+
 .btn-login:hover:not(:disabled) {
     background: var(--primary-hover);
 }

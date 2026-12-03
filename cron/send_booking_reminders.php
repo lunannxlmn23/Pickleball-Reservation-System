@@ -35,6 +35,6 @@ do {
     }
 } while (count($rows) === 100);
 
-$db->execute_query('DELETE FROM request_rate_limits WHERE (scope = ? AND window_number < ?) OR (scope = ? AND window_number < ?)',
-    ['login', intdiv(time() - 86400, 300), 'hold', intdiv(time() - 86400, 60)]);
+$db->execute_query("DELETE FROM request_rate_limits WHERE (scope IN ('login', 'owner_register') AND window_number < ?)
+    OR (scope = 'hold' AND window_number < ?)", [intdiv(time() - 86400, 300), intdiv(time() - 86400, 60)]);
 echo "Delivered $sent booking reminder(s).\n";

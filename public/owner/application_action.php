@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../app/owner/owner_data.php';
+require_once __DIR__ . '/../../app/owner/application_fields.php';
 require_once __DIR__ . '/../../app/shared/private_storage.php';
 
 function applicationFailure(?int $userId, string $reason, int $status, string $message, array $details = []): never
@@ -69,15 +70,10 @@ runAuthPost(static function (): void {
             throw new ApplicationSubmissionError('Complete the application and attach both documents.', 400, 'missing_or_unexpected_fields');
         }
 
-        $businessName = trim(postString('business_name'));
-        $businessType = postString('business_type');
-        $address = trim(postString('business_address'));
-        $contact = trim(postString('contact_number'));
-        if ($businessName === '' || !mb_check_encoding($businessName, 'UTF-8') || mb_strlen($businessName) > 150
-            || !in_array($businessType, ['individual', 'company', 'community', 'other'], true)
-            || $address === '' || !mb_check_encoding($address, 'UTF-8') || mb_strlen($address) > 500
-            || $contact === '' || !preg_match('/\A[+()0-9 .-]{7,30}\z/', $contact)) {
-            throw new ApplicationSubmissionError('Enter valid business details and a contact number.', 400, 'invalid_business_details');
+        try {
+            [$businessName, $businessType, $address, $contact] = ownerApplicationFields();
+        } catch (InvalidArgumentException $error) {
+            throw new ApplicationSubmissionError($error->getMessage(), 400, 'invalid_business_details');
         }
 
         $stage = 'business_upload';
