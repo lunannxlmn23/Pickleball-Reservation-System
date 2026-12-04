@@ -147,9 +147,12 @@ function playerPasswordField(string $id, string $name, string $label, string $au
     </label>
     <?php
 }
-?>
 
+function renderPlayerDashboard(string $view, string $step, ?int $id, array $data): void
+{
+?>
 <?php if ($view === 'dashboard'): ?>
+    <?php ['metrics' => $metrics, 'available' => $available, 'bookings' => $bookings] = $data; ?>
     <h1 class="pr-sr-only">Player Dashboard</h1>
     <section class="pr-metrics" aria-label="Booking activity">
         <article class="pr-metric-card">
@@ -235,6 +238,10 @@ function playerPasswordField(string $id, string $name, string $label, string $au
     </ol>
 
     <?php if ($step === 'courts'): ?>
+        <?php
+        ['today' => $today, 'date' => $date, 'filters' => $filters, 'search' => $search, 'type' => $type,
+            'barangay' => $barangay, 'locations' => $locations, 'courts' => $courts] = $data;
+        ?>
         <?php playerHeading('Available Courts', 'Find and reserve an available pickleball court for a one-hour session.', false, '', 'Real-time court availability updated'); ?>
 
         <form class="pr-filter-bar" method="get">
@@ -308,6 +315,10 @@ function playerPasswordField(string $id, string $name, string $label, string $au
         <?php endif; ?>
 
     <?php elseif ($step === 'time'): ?>
+        <?php
+        ['today' => $today, 'month' => $month, 'date' => $date, 'filters' => $filters, 'court' => $court,
+            'courtRow' => $courtRow, 'slotsByDay' => $slotsByDay, 'daySchedules' => $daySchedules, 'openSlots' => $openSlots] = $data;
+        ?>
         <?php playerHeading('Select Date & Time', 'Choose your preferred reservation date and one-hour time slot (Philippine time).', false, 'Court Reservation'); ?>
 
         <div class="pr-court-card" style="margin-bottom:20px;">
@@ -470,6 +481,10 @@ function playerPasswordField(string $id, string $name, string $label, string $au
         </form>
 
     <?php elseif ($step === 'review'): ?>
+        <?php
+        ['selected' => $selected, 'court' => $court, 'filters' => $filters, 'rateCents' => $rateCents,
+            'depositCents' => $depositCents, 'percent' => $percent, 'bookingReady' => $bookingReady, 'rules' => $rules] = $data;
+        ?>
         <?php playerHeading('Review Your Reservation', 'Review your court, schedule, and deposit details before starting your temporary hold.', false, 'Court Reservation'); ?>
 
         <form method="post" action="actions.php" data-player-action>
@@ -571,6 +586,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
         </form>
 
     <?php elseif ($step === 'pay'): ?>
+        <?php ['booking' => $booking, 'instructions' => $instructions] = $data; ?>
         <?php playerHeading('Pay Deposit', 'Follow the facility instructions and upload your payment receipt before the hold expires.', false, 'Court Reservation'); ?>
 
         <?php
@@ -597,7 +613,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
                             <?= pr_icon('credit-card') ?>
                             <div>
                                 <strong style="display:block;margin-bottom:4px;">Owner Payment Instructions</strong>
-                                <p style="color:inherit;"><?= nl2br(playerEscape(($instructions ?? '') !== '' ? $instructions : 'Contact the facility directly for their official payment destination before sending your deposit.')) ?></p>
+                                <p style="color:inherit;"><?= nl2br(playerEscape($instructions !== '' ? $instructions : 'Contact the facility directly for their official payment destination before sending your deposit.')) ?></p>
                             </div>
                         </div>
 
@@ -669,6 +685,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
 
     <?php else: ?>
         <?php
+        $booking = $data['booking'];
         $isConfirmed = $booking['reservation_status'] === 'Confirmed';
         $isPending = $booking['reservation_status'] === 'Pending';
         $heroTitle = $isConfirmed ? 'Reservation Confirmed!' : ($isPending ? 'Reservation Submitted!' : 'Reservation Status');
@@ -747,6 +764,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
     <?php playerHeading('My Reservations', 'View and track your pickleball court reservations, receipts, and decisions.', true); ?>
 
     <?php if ($id === null): ?>
+        <?php ['page' => $page, 'total' => $total, 'pages' => $pages, 'bookings' => $bookings, 'search' => $search, 'status' => $status] = $data; ?>
         <form class="pr-filter-bar" method="get">
             <input type="hidden" name="view" value="reservations">
             <label class="pr-field pr-field--grow">
@@ -811,6 +829,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
         </section>
 
     <?php else: ?>
+        <?php ['booking' => $booking, 'dispute' => $dispute, 'bookingReview' => $bookingReview, 'canReview' => $canReview] = $data; ?>
         <section class="pr-card">
             <div class="pr-ref-bar">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -908,6 +927,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
     <?php endif; ?>
 
 <?php elseif ($view === 'profile'): ?>
+    <?php $profile = $data['profile']; ?>
     <?php playerHeading('My Profile', 'View and manage your personal information and account security.'); ?>
 
     <div class="pr-two-col">
@@ -958,6 +978,7 @@ function playerPasswordField(string $id, string $name, string $label, string $au
     </div>
 
 <?php elseif ($view === 'settings'): ?>
+    <?php ['settingsReady' => $settingsReady, 'preferences' => $preferences] = $data; ?>
     <?php playerHeading('Settings', 'Manage your in-app notification and booking reminder preferences.'); ?>
 
     <section class="pr-card pr-card-body" style="max-width:860px;">
@@ -1010,3 +1031,5 @@ function playerPasswordField(string $id, string $name, string $label, string $au
         <?php endif; ?>
     </section>
 <?php endif; ?>
+<?php
+}

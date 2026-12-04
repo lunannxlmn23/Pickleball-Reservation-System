@@ -203,6 +203,13 @@ PHP);
         && str_contains($emptyLocations['body'], 'value="approve_application"')
         && str_contains($emptyLocations['body'], 'value="reject_application"'), 'Normal review works with an empty location table.');
     request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'book', 'barangay' => '99']], 400);
+    $discovery = request('player/dashboard.php', [
+        'role' => 'player', 'query' => ['view' => 'book', 'barangay' => '9'],
+    ], 200);
+    verify(str_contains($discovery['body'], '<option value="9" selected>Synthetic Barangay</option>')
+        && str_contains($discovery['body'], 'aria-current="step"'), 'Booking discovery renders its selected location and progress step.');
+    $settings = request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'settings']], 200);
+    verify(str_contains($settings['body'], 'Notification preferences are unavailable'), 'Settings renders its schema upgrade state.');
     $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');
     request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports', 'status' => 'invalid']], 400);

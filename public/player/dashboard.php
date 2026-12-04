@@ -65,7 +65,7 @@ try {
     $type = in_array($_GET['type'] ?? '', ['Public','Private'],true) ? $_GET['type'] : '';
     $status = in_array($_GET['status'] ?? '',PLAYER_STATUSES,true) ? $_GET['status'] : '';
     $id = filter_var($_GET['id'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) ?: null;
-    $profile = null;
+    $dashboardData = [];
     if ($view === 'dashboard') {
         $liveHold = playerHasColumn($schema, 'reservations', 'hold_expires_at')
             ? "OR (r.reservation_status='Held' AND r.hold_expires_at>UTC_TIMESTAMP())" : '';
@@ -75,6 +75,7 @@ try {
             FROM reservations r JOIN court_schedules s ON s.schedule_id=r.schedule_id WHERE r.player_id=?",[$player])->fetch_assoc();
         $available = count(array_unique(array_column(playerAvailableSlots($db,'',$today,$schema),'court_id')));
         $bookings = playerReservations($db,$player,$schema,limit:5);
+        $dashboardData = compact('metrics', 'available', 'bookings');
     } elseif ($view === 'reservations') {
         $page = filter_var($_GET['page'] ?? 1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>1000000]]) ?: 1;
         $total = (int) $db->execute_query("SELECT COUNT(*) FROM reservations r JOIN court_schedules s ON s.schedule_id=r.schedule_id
@@ -83,11 +84,13 @@ try {
         $pages = max(1,(int) ceil($total/10));
         $page = min($page,$pages);
         $bookings = playerReservations($db,$player,$schema,$search,$status,($page-1)*10,10);
+        $dashboardData = compact('page', 'total', 'pages', 'bookings', 'search', 'status');
     } elseif ($view === 'profile') {
-        $profile = playerProfile($db,$player);
+        $dashboardData = ['profile' => playerProfile($db,$player)];
     } elseif ($view === 'settings') {
         $settingsReady = playerHasColumn($schema,'player_notification_preferences','user_id');
         $preferences = $settingsReady ? playerPreferences($db,$player) : [];
+        $dashboardData = compact('settingsReady', 'preferences');
     }
     if ($view === 'book' && in_array($step,['courts','time','review'],true)) {
         $date = playerManilaDate($_GET['date'] ?? $today->format('Y-m-d'));
@@ -107,6 +110,7 @@ try {
             }
             $slots = playerAvailableSlots($db,$search,$date,$schema,$type,barangay:$barangay);
             $courts = array_column($slots,null,'court_id');
+            $dashboardData = compact('today', 'date', 'filters', 'search', 'type', 'barangay', 'locations', 'courts');
         } else {
             if ($court === null) throw new PlayerError('Select an available court.',404);
             $month = $date->modify('first day of this month');
@@ -126,6 +130,7 @@ try {
                 $percent = (int) ($selected['deposit_percent'] ?? $rules['default_deposit_percent']);
                 $depositCents = playerDepositCents($rateCents,$percent);
                 $bookingReady = $bookingReady && $percent >= $rules['deposit_min_percent'] && $percent <= $rules['deposit_max_percent'];
+                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'rules');
             } elseif ($step === 'time') {
                 $dayKey = $date->format('Y-m-d');
                 $daySchedules = $db->execute_query('SELECT schedule_id,start_time,end_time FROM court_schedules
@@ -133,6 +138,7 @@ try {
                     [$court,$date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
                     $date->modify('+1 day')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s')])->fetch_all(MYSQLI_ASSOC);
                 $openSlots = array_column($slotsByDay[$dayKey] ?? [],null,'schedule_id');
+                $dashboardData = compact('today', 'month', 'date', 'filters', 'court', 'courtRow', 'slotsByDay', 'daySchedules', 'openSlots');
             }
         }
     }
@@ -143,11 +149,13 @@ try {
             header('Location: dashboard.php?view=book&step=pay&id=' . $id, true,303);
             exit;
         }
+        $instructions = '';
         if ($view === 'book' && $step === 'pay' && playerHasColumn($schema,'facility_payment_instructions','facility_id')) {
             $instructions = $db->execute_query('SELECT instructions FROM facility_payment_instructions WHERE facility_id=?',
                 [$booking['facility_id']])->fetch_assoc()['instructions'] ?? '';
         }
-        $dispute = playerDisputesAvailable($schema) ? (playerDisputeRows($db,$player)[$id] ?? null) : null;
+        $bookingReview = null;
+        $canReview = false;
         if ($view === 'reservations' && $booking['reservation_status'] === 'Completed'
             && playerHasColumn($schema, 'reservation_reviews', 'review_id')) {
             $bookingReview = $db->execute_query('SELECT v.rating, v.body, v.owner_reply, q.decision
@@ -156,6 +164,9 @@ try {
                 [$id, $player])->fetch_assoc();
             $canReview = !$bookingReview && playerDisputesAvailable($schema) && reviewEligible($db, $player, $id);
         }
+        $dispute = $view === 'reservations' && playerDisputesAvailable($schema)
+            ? (playerDisputeRows($db,$player)[$id] ?? null) : null;
+        $dashboardData = compact('booking', 'instructions', 'dispute', 'bookingReview', 'canReview');
     }
 } catch (PlayerError $exception) {
     http_response_code($exception->getCode());
@@ -188,7 +199,10 @@ try {
             <?= pr_icon('info') ?>
             <span data-feedback-text><?= playerEscape($feedback) ?></span>
         </div>
-        <?php require __DIR__ . '/../../app/views/player/dashboard.php'; ?>
+        <?php
+        require_once __DIR__ . '/../../app/views/player/dashboard.php';
+        renderPlayerDashboard($view, $step, $id, $dashboardData);
+        ?>
     <?php endif; ?>
 </div>
 <?php dashboardLayoutEnd('player',$signedIn); ?>
