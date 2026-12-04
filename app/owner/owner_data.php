@@ -84,7 +84,7 @@ function ownerAccount(mysqli $db, int $ownerId, bool $lock = false): array
 function ownerFacilities(mysqli $db, int $ownerId): array
 {
     return ownerRows($db, "SELECT f.facility_id, f.facility_name, f.facility_type, f.address, f.listing_status, f.no_show_grace_minutes,
-        b.barangay_name
+        b.barangay_name, f.contact_number, f.description
         FROM facility_owners a JOIN facilities f ON f.facility_id = a.facility_id
         JOIN barangays b ON b.barangay_id = f.barangay_id
         WHERE a.owner_id = ? AND a.assignment_status = 'Active'
@@ -99,9 +99,30 @@ function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
         ORDER BY c.court_name, c.court_id", [$ownerId, $facilityId]);
 }
 
-function ownerPage(mysqli $db, string $from, string $select, string $order, array $params, int $requested): array
+function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, string $status, string $type, int $page): array
 {
-    $size = 20;
+    $from = "FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id
+        JOIN facilities f ON f.facility_id=a.facility_id JOIN barangays b ON b.barangay_id=f.barangay_id
+        WHERE a.owner_id=? AND a.facility_id=? AND a.assignment_status='Active'";
+    $values = [$owner,$facility];
+    if ($search !== '') {
+        $from .= ' AND (LOCATE(?,c.court_name)>0 OR LOCATE(?,f.address)>0 OR LOCATE(?,b.barangay_name)>0)';
+        array_push($values,$search,$search,$search);
+    }
+    if ($status !== '') {
+        $from .= ' AND c.court_status=?';
+        $values[] = $status;
+    }
+    if ($type !== '') {
+        $from .= ' AND f.facility_type=?';
+        $values[] = $type;
+    }
+    return ownerPage($db,$from,'c.court_id,c.court_name,c.court_status,c.hourly_rate,c.deposit_percent',
+        'c.court_name,c.court_id',$values,$page);
+}
+
+function ownerPage(mysqli $db, string $from, string $select, string $order, array $params, int $requested, int $size = 20): array
+{
     $total = (int) ownerRows($db, "SELECT COUNT(*) AS total $from", $params)[0]['total'];
     $pages = max(1, (int) ceil($total / $size));
     $page = min($requested, $pages);
@@ -111,12 +132,16 @@ function ownerPage(mysqli $db, string $from, string $select, string $order, arra
 }
 
 function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
-    ?int $courtId = null, ?DateTimeImmutable $date = null): array
+    ?int $courtId = null, ?DateTimeImmutable $date = null, string $search = ''): array
 {
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'";
     $params = [$ownerId, $facilityId];
+    if ($search !== '') {
+        $from .= ' AND LOCATE(?,c.court_name) > 0';
+        $params[] = $search;
+    }
     if ($courtId !== null) {
         $from .= ' AND c.court_id = ?';
         $params[] = $courtId;
@@ -132,7 +157,8 @@ function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
         's.start_time DESC, s.schedule_id DESC', $params, $page);
 }
 
-function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page, ?string $status = null): array
+function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page, ?string $status = null,
+    ?int $courtId = null, ?DateTimeImmutable $date = null, string $search = '', int $size = 20, ?int $reservationId = null): array
 {
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
@@ -143,9 +169,25 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         LEFT JOIN refunds f ON f.payment_id = p.payment_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'";
     $params = [$ownerId, $facilityId];
+    if ($reservationId !== null) {
+        $from .= ' AND r.reservation_id = ?';
+        $params[] = $reservationId;
+    }
     if ($status !== null) {
         $from .= ' AND r.reservation_status = ?';
         $params[] = $status;
+    }
+    if ($courtId !== null) {
+        $from .= ' AND c.court_id=?';
+        $params[] = $courtId;
+    }
+    if ($date !== null) {
+        $from .= ' AND s.start_time>=? AND s.start_time<?';
+        array_push($params, ownerUtc($date), ownerUtc($date->modify('+1 day')));
+    }
+    if ($search !== '') {
+        $from .= ' AND (LOCATE(?,player.fullname)>0 OR LOCATE(?,c.court_name)>0)';
+        array_push($params, $search, $search);
     }
     return ownerPage($db, $from,
         'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
@@ -154,7 +196,7 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
         p.receipt_path, p.submitted_at,
-        t.check_in, t.check_out, f.refund_status', 's.start_time DESC, r.reservation_id DESC', $params, $page);
+        t.check_in, t.check_out, f.refund_status', 's.start_time DESC, r.reservation_id DESC', $params, $page, $size);
 }
 
 function ownerCanCancelReservation(string $status, ?string $expiresAt, string $startTime, string $now): bool
@@ -166,7 +208,8 @@ function ownerCanCancelReservation(string $status, ?string $expiresAt, string $s
     };
 }
 
-function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, string $startTime, ?string $reason): string
+function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, string $startTime,
+    ?string $reason, ?int $disabledCourtId = null): string
 {
     if ($reason === null || trim($reason) === '') {
         throw new OwnerError('A cancellation reason is required.', 400);
@@ -186,13 +229,11 @@ function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, st
     if ($db->affected_rows !== 1) {
         throw new OwnerError('This reservation is no longer eligible for cancellation.', 409);
     }
-    $db->execute_query("INSERT INTO audit_logs (actor_id, action_name, target_type, target_id, details, created_at)
-        VALUES (?, 'cancel_reservation', 'reservation', ?, ?, UTC_TIMESTAMP())",
-        [$ownerId, $reservationId, json_encode([
-            'previous_status' => $status,
-            'reason' => $reason,
+    ownerAudit($db, $ownerId, $disabledCourtId === null ? 'cancel_reservation' : 'court_disable_cancel',
+        'reservation', $reservationId, [
+            'previous_status' => $status, 'status' => 'Cancelled', 'reason' => $reason,
             'refund_required' => $refundRequired,
-        ], JSON_THROW_ON_ERROR)]);
+        ] + ($disabledCourtId === null ? [] : ['court_id' => $disabledCourtId]));
     return $refundRequired
         ? 'Reservation cancelled. A full refund is required.'
         : 'Reservation cancelled.';
@@ -354,7 +395,7 @@ function ownerChangeSchedule(mysqli $db, int $ownerId, string $action, int $id,
     if (!$facility || !$court || ($assignment['assignment_status'] ?? null) !== 'Active') {
         throw new OwnerError('Court or schedule not available.', 404);
     }
-    if ($facility['listing_status'] !== 'Active' || ($action !== 'block_schedule' && $court['court_status'] !== 'Active')) {
+    if (!in_array($facility['listing_status'], ['Active', 'Pending Approval'], true) || ($action !== 'block_schedule' && $court['court_status'] !== 'Active')) {
         throw new OwnerError('This facility or court is not eligible for that schedule change.', 409);
     }
 
@@ -436,4 +477,26 @@ function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId, int $g
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'",
         [ownerUtc($today), ownerUtc($today->modify('+1 day')), $grace,
             ownerUtc($month), ownerUtc($month->modify('+1 month')), $ownerId, $facilityId])[0];
+}
+
+function ownerPortfolioMetrics(mysqli $db, int $ownerId): array
+{
+    $assigned = "FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id
+        JOIN facilities f ON f.facility_id=c.facility_id";
+    $scope = "a.owner_id=? AND a.assignment_status='Active'";
+    $booking = ownerRows($db, "SELECT COUNT(*) AS total,COUNT(DISTINCT r.player_id) AS players,
+        COUNT(CASE WHEN r.active_schedule_id IS NOT NULL AND s.end_time>UTC_TIMESTAMP()
+            AND (r.reservation_status<>'Held' OR r.hold_expires_at>UTC_TIMESTAMP()) THEN 1 END) AS active
+        $assigned JOIN court_schedules s ON s.court_id=c.court_id
+        JOIN reservations r ON r.schedule_id=s.schedule_id WHERE $scope", [$ownerId])[0];
+    $calendar = playerCalendarCondition(playerSchemaCapabilities($db));
+    return $booking + ownerRows($db, "SELECT COUNT(*) AS courts,
+        COUNT(CASE WHEN c.court_status='Active' THEN 1 END) AS active_courts,
+        COUNT(CASE WHEN c.court_status='Active' AND f.listing_status='Active'
+            AND EXISTS(SELECT 1 FROM court_schedules s WHERE s.court_id=c.court_id
+                AND s.start_time>UTC_TIMESTAMP() AND s.start_time<UTC_TIMESTAMP()+INTERVAL 30 DAY
+                AND s.end_time=TIMESTAMPADD(HOUR,1,s.start_time) AND s.schedule_status='Available' AND ($calendar)
+                AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.active_schedule_id=s.schedule_id
+                    AND (r.reservation_status<>'Held' OR r.hold_expires_at IS NULL OR r.hold_expires_at>UTC_TIMESTAMP())))
+            THEN 1 END) AS available $assigned WHERE $scope", [$ownerId])[0];
 }

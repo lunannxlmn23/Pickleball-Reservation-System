@@ -197,7 +197,9 @@ function adminApplications(mysqli $db, ?int $id = null, int $size = 20): array
          a.business_name, a.business_type, a.business_address, a.contact_number,
          (SELECT GROUP_CONCAT(d.document_id ORDER BY d.document_type SEPARATOR \',\')
             FROM owner_application_documents d WHERE d.application_id = a.application_id) AS document_ids,
-         u.fullname, u.username, u.email, reviewer.fullname AS reviewer',
+         u.fullname, u.username, u.email, reviewer.fullname AS reviewer,
+         (u.role = \'owner\' AND u.account_status = \'Active\' AND NOT EXISTS
+            (SELECT 1 FROM facility_owners fo WHERE fo.owner_id = u.id)) AS can_provision',
         'a.application_date DESC, a.application_id DESC', $args, 'applications', $size);
 }
 
@@ -306,7 +308,34 @@ function adminEditProfile(mysqli $db, int $id): string
     return 'Profile saved.';
 }
 
-function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve): string
+function adminProvisionApplicationFacility(mysqli $db, int $adminId, int $applicationId, array $application): int
+{
+    $userId = (int) $application['user_id'];
+    $barangay = adminId($_POST['barangay_id'] ?? null);
+    $type = postString('facility_type');
+    if (!in_array($type, ['Public', 'Private'], true)
+        || !adminRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
+        throw new AdminError('Confirm the verified facility barangay and classification.', 400);
+    }
+    if (adminRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? FOR UPDATE', [$userId])
+        || adminRows($db, "SELECT log_id FROM audit_logs WHERE target_type = 'owner_application'
+            AND target_id = ? AND action_name = 'provision_application_facility'", [$applicationId])
+        || adminRows($db, 'SELECT facility_id FROM facilities WHERE barangay_id = ?
+            AND facility_name = ? AND address = ? LIMIT 1 FOR UPDATE', [$barangay, $application['business_name'], $application['business_address']])) {
+        throw new AdminError('An existing listing or assignment needs review. Use the audited Listings correction after verifying the facility.', 409);
+    }
+    $contact = $application['contact_number'];
+    $db->execute_query("INSERT INTO facilities (barangay_id, facility_name, facility_type, address, contact_number, listing_status)
+        VALUES (?, ?, ?, ?, ?, 'Pending Approval')",
+        [$barangay, $application['business_name'], $type, $application['business_address'], strlen($contact ?? '') <= 20 ? $contact : null]);
+    $facility = (int) $db->insert_id;
+    $db->execute_query("INSERT INTO facility_owners (facility_id, owner_id, assignment_status) VALUES (?, ?, 'Active')", [$facility, $userId]);
+    adminAudit($db, $adminId, 'provision_application_facility', 'owner_application', $applicationId,
+        ['reason' => 'Provisioned from verified application documents', 'facility_id' => $facility, 'owner_id' => $userId]);
+    return $facility;
+}
+
+function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve, bool $repair = false): string
 {
     $candidate = adminRows($db, 'SELECT user_id FROM owner_applications WHERE application_id = ?', [$id])[0] ?? null;
     if (!$candidate) {
@@ -314,10 +343,20 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
     }
     // Submission also locks the applicant before the application.
     $account = adminRows($db, 'SELECT role, account_status FROM users WHERE id = ? FOR UPDATE', [$candidate['user_id']])[0] ?? null;
-    $application = adminRows($db, 'SELECT a.user_id, a.application_status FROM owner_applications a WHERE a.application_id = ?
+    $application = adminRows($db, 'SELECT a.user_id, a.application_status, a.business_name, a.business_address, a.contact_number
+        FROM owner_applications a WHERE a.application_id = ?
         AND ' . adminCompleteApplication() . ' FOR UPDATE OF a', [$id])[0] ?? null;
     if (!$application) {
         throw new AdminError('Application not found.', 404);
+    }
+    if ($repair) {
+        if ($application['application_status'] !== 'approved' || ($account['role'] ?? null) !== 'owner'
+            || $account['account_status'] !== 'Active') {
+            throw new AdminError('Repair requires an active Owner and an approved, documented application.', 409);
+        }
+        adminProvisionApplicationFacility($db, $adminId, $id, $application);
+        notifyUser($db, (int) $application['user_id'], 'Your assigned facility is ready to configure from the Owner dashboard.');
+        return 'Facility provisioned and assigned.';
     }
     if ($application['application_status'] !== 'pending') {
         throw new AdminError('This application has already been decided.', 409);
@@ -327,6 +366,7 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
         if ($userId === $adminId || ($account['role'] ?? null) !== 'player' || $account['account_status'] !== 'Active') {
             throw new AdminError('Only an eligible Player can be promoted through an application.', 409);
         }
+        adminProvisionApplicationFacility($db, $adminId, $id, $application);
         $db->execute_query("UPDATE users SET role = 'owner' WHERE id = ?", [$userId]);
     }
     $reason = $approve ? null : adminText('reason', 500);
@@ -334,7 +374,7 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
         rejection_reason = ? WHERE application_id = ?', [$approve ? 'approved' : 'rejected', $adminId, $reason, $id]);
     notifyUser($db, $userId, $approve ? 'Your Owner application was approved. Sign in again to access the Owner area.'
         : 'Your Owner application was rejected. Reason: ' . $reason);
-    return $approve ? 'Application approved. The account is now an Owner.' : 'Application rejected.';
+    return $approve ? 'Application approved. The Owner can now configure the assigned facility.' : 'Application rejected.';
 }
 
 function adminReviewListing(mysqli $db, int $id, bool $approve): string

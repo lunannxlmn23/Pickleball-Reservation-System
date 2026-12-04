@@ -2,13 +2,30 @@
 
 **Project:** PickleReserve – Reservation Management System  
 **Course:** IT 307 – Event Driven Programming  
-**Status Date:** December 3, 2026
+**Status Date:** December 4, 2026
 
 **Current Branch:** `codex/schema-reconcile`
 
-**Baseline HEAD:** `853fc0c`; v3 implementation changes are in the working tree.
+**Baseline HEAD:** `a8ce19e`. Owner completion changes are in the working tree.
 
 ## v3 implementation update
+
+### Owner operations and facility assignment
+
+- Read-only inspection found one approved active Owner with no assignment history or matching facility. The prior approval code promoted the account and notified the applicant without provisioning a facility or assignment. Owner scope itself already included unpublished assignments.
+- Admin approval now provisions one Pending Approval facility and its active Owner assignment inside the application decision transaction. The Admin confirms the barangay and Public/Private classification against the application documents because the form stores a free-text address. An audited repair action handles the documented orphaned approval. It requires a reason and refuses to overwrite an existing listing or assignment. No original database rows were changed.
+- Assigned unpublished facilities can configure courts and one-hour schedules before publishing. Player visibility still requires a published facility. The Owner modules now expose paginated reservation, court, schedule, refund, payment and review records. Profile and password settings stay usable without a facility assignment.
+- The new reports count recorded manual receipts and refunds. They do not transfer funds. See the [Owner frontend handoff](OWNER_FRONTEND_HANDOFF.md) for endpoint and data contracts.
+- The disposable HTTP run exercised Owner registration and approval, all Owner views, unpublished setup, publication, Player booking and receipt submission, Owner verification, cancellation and manual refund recording. It exposed a weekday field-order validation bug. The same request passed after the fix.
+- Verification passed 98 Owner and 84 Admin MySQL assertions, 197 route cases, seven multipart upload cases, four seed-guard cases, the booking rules suite, PHP lint, and `git diff --check`. The HTTP run also verified that a ₱240/hour court at 25% recorded a ₱60 deposit and that refund completion preserved the original payment record.
+
+| Area | Files changed in this pass |
+| --- | --- |
+| Admin approval and repair | `app/admin/admin_data.php`, `app/admin/operations.php`, `public/admin/dashboard.php` |
+| Owner operations and reports | `app/owner/court_operations.php`, `app/owner/owner_data.php`, `app/owner/reservation_operations.php`, `app/owner/schedule_calendar.php`, `app/owner/reporting.php` (new), `app/owner/settings.php` (new), `app/shared/reviews.php` |
+| Owner routes and form integration | `public/owner/dashboard.php`, `public/owner/actions.php`, `app/views/owner/controls.php`, `app/views/owner/financial_report.php` (new) |
+| Regression tests | `tests/admin_operations_mysql.php`, `tests/owner_operations_mysql.php`, `tests/role_routes.php`, `tests/role_routes_fixture.php` |
+| Documentation | `PROJECT_PROGRESS.md`, `PLAN_V3_CHECKLIST.md`, `IMPLEMENTATION_NOTES.md`, `OWNER_FRONTEND_HANDOFF.md` (new) |
 
 - Separated browser entry points and static assets in `public/` from PHP operations and templates in `app/`. Existing page and form URLs are preserved under the new document root. See the [project layout and local launch command](README.md).
 

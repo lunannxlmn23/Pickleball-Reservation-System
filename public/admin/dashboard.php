@@ -184,6 +184,7 @@ try {
             $applicationId = isset($_GET['application']) ? adminId($_GET['application']) : null;
             if ($applicationId !== null) $params['application'] = $applicationId;
             $applications = adminApplications($db, $applicationId);
+            $applicationBarangays = adminRows($db, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY barangay_name');
             if ($applicationId !== null && !$applications['rows']) throw new AdminError('Application not found.', 404);
             break;
         case 'listings':
@@ -583,15 +584,30 @@ try {
                     </td>
                     <td><?= adminBadge($row['application_status']) ?></td>
                     <td>
-                        <?php if ($row['application_status'] === 'pending'): ?>
+                        <?php if ($row['application_status'] === 'pending' || ($row['application_status'] === 'approved' && !empty($row['can_provision']))): ?>
                             <div class="action-row">
-                                <?php adminForm('approve_application', (int) $row['application_id'], 'admin-inline-form', 'Approve this Owner application and grant Owner role access?'); ?>
+                                <?php $repair = $row['application_status'] === 'approved';
+                                adminForm($repair ? 'repair_application_assignment' : 'approve_application', (int) $row['application_id'],
+                                    'pr-form-stack', 'Confirm that the application documents support creating this facility?'); ?>
+                                    <label class="pr-field"><span>Verified barangay</span>
+                                        <select name="barangay_id" class="pr-select" required><option value="">Choose barangay</option>
+                                            <?php foreach ($applicationBarangays as $barangay): ?>
+                                                <option value="<?= (int) $barangay['barangay_id'] ?>"><?= h($barangay['barangay_name']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </label>
+                                    <label class="pr-field"><span>Verified facility classification</span>
+                                        <select name="facility_type" class="pr-select" required><option value="">Choose classification</option>
+                                            <option>Public</option><option>Private</option>
+                                        </select>
+                                    </label>
+                                    <?php if ($repair) adminReason('Why is a new listing required?'); ?>
                                     <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit">
                                         <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
-                                        <span>Approve</span>
+                                        <span><?= $repair ? 'Provision Missing Facility' : 'Approve and Assign Facility' ?></span>
                                     </button>
                                 </form>
-                                <details class="pr-details">
+                                <?php if (!$repair): ?><details class="pr-details">
                                     <summary class="pr-btn pr-btn--danger pr-btn--sm">
                                         <?= pr_icon('x', 'pr-icon pr-icon--sm') ?>
                                         <span>Reject</span>
@@ -602,7 +618,7 @@ try {
                                             <button class="pr-btn pr-btn--danger-solid pr-btn--sm" type="submit">Confirm Rejection</button>
                                         </form>
                                     </div>
-                                </details>
+                                </details><?php endif; ?>
                             </div>
                         <?php else: ?>
                             <div class="pr-small"><?= h($row['reviewer'] ?? '—') ?> · <?= h(adminDate($row['reviewed_at'])) ?></div>

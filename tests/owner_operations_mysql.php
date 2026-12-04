@@ -7,6 +7,9 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../app/owner/schedule_calendar.php';
 require_once __DIR__ . '/../app/player/player_data.php';
+require_once __DIR__ . '/../app/owner/reporting.php';
+require_once __DIR__ . '/../app/owner/settings.php';
+require_once __DIR__ . '/../app/shared/reviews.php';
 
 // The launcher verifies the process and listener before giving this test its data directory.
 $expected = realpath($argv[1] ?? '');
@@ -38,7 +41,7 @@ function denied(int $status, callable $action): void
 {
     try {
         $action();
-    } catch (OwnerError $error) {
+    } catch (OwnerError|ReviewError $error) {
         expect($error->getCode() === $status, "Expected $status, got {$error->getCode()}.");
         return;
     }
@@ -126,7 +129,7 @@ try {
         $start = '2026-12-02 01:00:00';
         $late = '2026-12-02 01:15:00';
         expect(ownerResultAllowed('check_in', $status, null, $start, 15, $late) === ($status === 'Confirmed'), "Check-in state $status");
-        expect(ownerResultAllowed('mark_completed', $status, $start, $start, 15, $late) === ($status === 'Checked In'), "Completion state $status");
+        expect(ownerResultAllowed('mark_completed', $status, $start, $start, 15, '2026-12-02 02:00:00') === ($status === 'Checked In'), "Completion state $status");
         expect(ownerResultAllowed('mark_no_show', $status, null, $start, 15, $late) === ($status === 'Confirmed'), "No-show state $status");
     }
     expect(!ownerResultAllowed('mark_no_show', 'Confirmed', null, $start, 15, '2026-12-02 01:14:59'), 'No-show before cutoff.');
@@ -134,6 +137,7 @@ try {
     expect(ownerResultAllowed('mark_no_show', 'Confirmed', null, $start, 15, '2026-12-02 01:15:01'), 'No-show after cutoff.');
     expect(!ownerResultAllowed('mark_no_show', 'Confirmed', $start, $start, 15, $late), 'Recorded check-in blocks no-show.');
     expect(!ownerResultAllowed('mark_completed', 'Checked In', null, $start, 15, $late), 'Completion needs a recorded check-in.');
+    expect(!ownerResultAllowed('mark_completed', 'Checked In', $start, $start, 15, '2026-12-02 01:59:59'), 'Completion before slot end is blocked.');
 
     [, $normal] = fixtureBooking($db, $court, $player, $now->modify('-3 hours'), 'Confirmed');
     denied(409, fn () => ownerReservationChange($db, $owner, 'mark_completed', $normal, null));
@@ -142,6 +146,23 @@ try {
     denied(409, fn () => ownerReservationChange($db, $owner, 'mark_no_show', $normal, null));
     ownerReservationChange($db, $owner, 'mark_completed', $normal, null);
     expect(reservationStatus($db, $normal) === 'Completed' && auditCount($db, $owner, 'mark_completed', $normal) === 1, 'Completion must be recorded and audited.');
+    expect(ownerReservations($db,$owner,$facility,1,reservationId:$foreign)['total'] === 0,
+        'A direct reservation details ID never crosses Owner scope.');
+    expect(ownerReservations($db,$owner,$facility,1,reservationId:$normal)['total'] === 1,
+        'A direct details ID loads the scoped reservation only.');
+    submitReservationReview($db,$player,$normal,5,'Synthetic completed-booking review');
+    $reviewPage = ownerReviewRows($db,$owner,$facility,1,'completed-booking',5);
+    expect($reviewPage['total'] === 1 && ownerReviewRows($db,$owners['b'],$facility)['total'] === 0,
+        'Review search and rating filters preserve Owner scope.');
+    $reviewId = (int) $reviewPage['rows'][0]['review_id'];
+    denied(404,fn()=>ownerReviewAction($db,$owners['b'],$reviewId,'report_review','Out of scope'));
+    ownerReviewAction($db,$owner,$reviewId,'reply_to_review','Synthetic reply');
+    denied(409,fn()=>ownerReviewAction($db,$owner,$reviewId,'reply_to_review','Duplicate reply'));
+    ownerReviewAction($db,$owner,$reviewId,'report_review','Synthetic report');
+    denied(409,fn()=>ownerReviewAction($db,$owner,$reviewId,'report_review','Duplicate report'));
+    $review = ownerReviewRows($db,$owner,$facility)['rows'][0];
+    expect($review['report_id'] !== null && $review['owner_reply'] === 'Synthetic reply',
+        'Review list exposes the retained reply and moderation state.');
     [, $lateBooking] = fixtureBooking($db, $court, $player, $now->modify('-2 hours'), 'Confirmed');
     ownerReservationChange($db, $owner, 'mark_no_show', $lateBooking, null);
     expect(reservationStatus($db, $lateBooking) === 'No-Show' && auditCount($db, $owner, 'mark_no_show', $lateBooking) === 1, 'No-show must be recorded and audited.');
@@ -160,6 +181,15 @@ try {
         'Recorded refund leaves the due list and is audited.');
     expect(ownerRows($db, 'SELECT payment_status FROM payments WHERE reservation_id = ?', [$pending])[0]['payment_status'] === 'Paid', 'External refund record must preserve payment history.');
     denied(409, fn () => ownerReservationChange($db, $owner, 'record_refund', $pending, 'Duplicate'));
+    $reportFilters = ['search'=>'','status'=>'Completed','from'=>null,'to'=>null,'page'=>1];
+    [$refundSummary,$refundReport] = ownerFinancialReport($db,$owner,$facility,true,$reportFilters);
+    expect((int)$refundSummary['completed'] === 1 && $refundReport['total'] === 1, 'Refund report counts manual completions.');
+    [$earnings, $payments] = ownerFinancialReport($db,$owner,$facility,false,array_replace($reportFilters,['status'=>'']));
+    expect((int)$earnings['verified'] === 1 && (float)$earnings['net'] === 0.0 && $payments['total'] === 1,
+        'Recorded net subtracts the full manual refund without altering verified payment history.');
+    [, $foreignPayments] = ownerFinancialReport($db,$owner,$facilities['b'],false,array_replace($reportFilters,['status'=>'']));
+    expect($foreignPayments['total'] === 0, 'Financial reporting is facility-scoped.');
+    expect((int)ownerPortfolioMetrics($db,$owner)['players'] === 1, 'Portfolio counts distinct Players.');
 
     [$protectedSlot, $protectedBooking] = fixtureBooking($db, $court, $player, $tomorrow->setTime(10, 0), 'Confirmed');
     $original = ownerRows($db, 'SELECT * FROM court_schedules WHERE schedule_id = ?', [$protectedSlot])[0];
@@ -205,9 +235,18 @@ try {
     $_POST['court_status'] = 'Inactive';
     $_POST['disable_mode'] = 'cancel';
     $_POST['disable_reason'] = 'Synthetic closure';
+    [, $receiptUnderReview] = fixtureBooking($db, $court, $player, $tomorrow->setTime(19, 0), 'Pending');
+    denied(409, fn () => ownerSaveCourt($db, $owner, 'edit_court', $court));
+    expect(reservationStatus($db, $receiptUnderReview) === 'Pending' && reservationStatus($db, $disableBooking) === 'Confirmed',
+        'Court-wide cancellation leaves Pending receipts and other bookings untouched until review.');
+    ownerReservationChange($db, $owner, 'reject_reservation', $receiptUnderReview, 'Synthetic receipt rejection');
+    [, $unpaidHold] = fixtureBooking($db, $court, $player, $tomorrow->setTime(20, 0), 'Held');
     ownerSaveCourt($db, $owner, 'edit_court', $court);
     expect(reservationStatus($db, $disableBooking) === 'Cancelled' && auditCount($db, $owner, 'court_disable_cancel', $disableBooking) === 1,
         'Bulk cancellation must flag and audit the affected reservations.');
+    $hold = ownerRows($db, 'SELECT reservation_status,refund_required FROM reservations WHERE reservation_id=?', [$unpaidHold])[0];
+    expect($hold['reservation_status'] === 'Cancelled' && (int) $hold['refund_required'] === 0,
+        'Court-wide cancellation does not create a refund for an unpaid hold.');
     $metrics = ownerDashboardMetrics($db, $owner, $facility, 15);
     expect((float) $metrics['recorded'] === 2.0 && $metrics['receipts_due'] === 0, 'Metrics count verified payments and actionable receipts.');
     playerReservationAudit($db, $player, 'create_hold', $disableBooking, null, 'Held');

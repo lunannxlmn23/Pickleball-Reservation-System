@@ -77,10 +77,14 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     if ($action === 'create_court') {
         ownerLockFacility($db, $ownerId, $id);
         $deposit = ownerPostedDeposit($db);
-        $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate, deposit_percent) VALUES (?, ?, ?, ?)',
-            [$id, $name, $rate, $deposit]);
+        $status = array_key_exists('court_status', $_POST) ? postString('court_status') : 'Active';
+        if (!in_array($status,['Active','Inactive','Maintenance'],true)) {
+            throw new OwnerError('Choose a valid court status.',400);
+        }
+        $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate, deposit_percent, court_status) VALUES (?, ?, ?, ?, ?)',
+            [$id, $name, $rate, $deposit, $status]);
         ownerAudit($db, $ownerId, $action, 'court', (int) $db->insert_id,
-            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit]);
+            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit, 'status'=>$status]);
         return ['facility' => $id, 'message' => 'Court created.'];
     }
     $court = ownerLockCourt($db, $ownerId, $id);
@@ -94,7 +98,8 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     }
     $cancelled = 0;
     if ($status !== 'Active' && $court['court_status'] === 'Active') {
-        $bookings = ownerRows($db, "SELECT r.reservation_id, r.reservation_status, r.player_id, r.booking_reference
+        $bookings = ownerRows($db, "SELECT r.reservation_id, r.reservation_status, r.player_id, r.booking_reference,
+              r.hold_expires_at, s.start_time
             FROM reservations r JOIN court_schedules s ON s.schedule_id = r.active_schedule_id
             WHERE s.court_id = ? AND s.start_time > UTC_TIMESTAMP()
               AND (r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP())
@@ -105,16 +110,15 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
         if ($bookings && $mode === 'cancel') {
             $reason = ownerText('disable_reason', 1000);
             foreach ($bookings as $booking) {
-                $reservationId = (int) $booking['reservation_id'];
-                $db->execute_query("UPDATE reservations SET reservation_status = 'Cancelled', cancelled_by = 'owner',
-                    cancellation_reason = ?, cancelled_at = UTC_TIMESTAMP(), refund_required = 1, hold_expires_at = NULL
-                    WHERE reservation_id = ?", [$reason, $reservationId]);
-                ownerAudit($db, $ownerId, 'court_disable_cancel', 'reservation', $reservationId, [
-                    'court_id' => $id, 'previous_status' => $booking['reservation_status'],
-                    'status' => 'Cancelled', 'reason' => $reason, 'refund_required' => true,
-                ]);
+                if (!in_array($booking['reservation_status'], ['Held', 'Confirmed'], true)) {
+                    throw new OwnerError('A future booking is ineligible for cancellation. Keep existing bookings or resolve any receipts under review first.', 409);
+                }
+            }
+            foreach ($bookings as $booking) {
+                ownerCancelReservation($db, $ownerId, $booking, $booking['start_time'], $reason, $id);
+                $refundMessage = $booking['reservation_status'] === 'Confirmed' ? ' A full refund is required.' : '';
                 notifyPlayerBooking($db, (int) $booking['player_id'], 'cancellation',
-                    'Reservation ' . $booking['booking_reference'] . ' was cancelled because the court was disabled. A full refund is required.');
+                    'Reservation ' . $booking['booking_reference'] . ' was cancelled because the court was disabled.' . $refundMessage);
                 ++$cancelled;
             }
         }
@@ -132,7 +136,7 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
         'previous_status' => $court['court_status'], 'status' => $status, 'disable_mode' => $mode, 'cancelled' => $cancelled,
         'regenerated' => $regenerated] + ($changeDeposit ? ['deposit_percent' => $deposit] : []));
     return ['facility' => (int) $court['facility_id'], 'message' => $cancelled
-        ? "Court saved. Full refunds were flagged for $cancelled reservations." : 'Court saved.'];
+        ? "Court saved. Cancelled $cancelled reservations and flagged any confirmed bookings for full refunds." : 'Court saved.'];
 }
 
 function ownerDepositBounds(mysqli $db, bool $lock = false): array

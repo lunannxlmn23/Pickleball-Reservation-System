@@ -954,8 +954,8 @@ a:hover {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: var(--pr-radius-md);
     border: 1px solid transparent;
     background: transparent;
@@ -1170,12 +1170,13 @@ a:hover {
 }
 
 .pr-filter-bar .pr-field {
-    flex: 1 1 180px;
-    min-width: 160px;
+    flex: 1 1 130px;
+    min-width: 120px;
 }
 
 .pr-filter-bar .pr-field--grow {
-    flex: 2 1 260px;
+    flex: 1.6 1 190px;
+    min-width: 165px;
 }
 
 /* =========================================================
@@ -1277,7 +1278,7 @@ a:hover {
 
 .pr-table--compact th,
 .pr-table--compact td {
-    padding: 12px 13px;
+    padding: 12px 10px;
     font-size: 13px;
 }
 
@@ -1418,27 +1419,382 @@ a:hover {
 
 /* Empty State */
 .pr-empty {
-    padding: 40px 20px;
+    padding: 44px 24px;
     text-align: center;
     color: var(--pr-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
 }
 
 .pr-empty-icon {
-    width: 44px;
-    height: 44px;
-    margin: 0 auto 12px;
-    border-radius: 10px;
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 4px;
+    border-radius: 12px;
     background: var(--pr-surface-subtle);
     border: 1px solid var(--pr-border);
-    color: var(--pr-muted);
+    color: var(--pr-forest);
     display: grid;
     place-items: center;
 }
 
+.pr-empty-icon--warn {
+    background: #FFF8E1;
+    border-color: #F2DFAA;
+    color: #9A6B00;
+}
+
+.pr-empty-icon--danger {
+    background: var(--pr-danger-bg);
+    border-color: #F2C4C7;
+    color: var(--pr-danger-text);
+}
+
+.pr-empty-title {
+    font-family: var(--pr-font-display);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--pr-ink);
+    margin: 0;
+}
+
 .pr-empty p {
-    max-width: 420px;
+    max-width: 460px;
     margin: 0 auto;
     font-size: 13.5px;
+    line-height: 1.55;
+}
+
+.pr-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+/* Native Modal Dialogs (Reservation / Court / Refund / Payment / Review Details) */
+dialog.pr-dialog {
+    width: min(580px, calc(100vw - 24px));
+    max-height: calc(100vh - 32px);
+    padding: 0;
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-xl);
+    background: var(--pr-surface);
+    color: var(--pr-ink);
+    box-shadow: 0 24px 60px rgba(11, 48, 34, 0.24);
+    overflow: hidden;
+}
+
+dialog.pr-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.pr-dialog::backdrop {
+    background: rgba(11, 48, 34, 0.48);
+    backdrop-filter: blur(2px);
+}
+
+.pr-dialog-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--pr-border);
+    background: var(--pr-surface);
+}
+
+.pr-dialog-head h2,
+.pr-dialog-head h3 {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--pr-ink);
+}
+
+.pr-dialog-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--pr-radius-md);
+    border: 1px solid var(--pr-border);
+    background: var(--pr-surface);
+    color: var(--pr-muted);
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.pr-dialog-close:hover {
+    background: var(--pr-surface-subtle);
+    color: var(--pr-ink);
+}
+
+.pr-dialog-body {
+    padding: 20px 22px;
+    overflow-y: auto;
+    display: grid;
+    gap: 18px;
+}
+
+.pr-dialog-section {
+    padding-top: 16px;
+    border-top: 1px solid var(--pr-border);
+    display: grid;
+    gap: 12px;
+}
+
+.pr-dialog-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--pr-muted);
+}
+
+.pr-dialog-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 14px 22px;
+    border-top: 1px solid var(--pr-border);
+    background: #FAFBFB;
+}
+
+/* Inline form feedback near initiating controls */
+.pr-inline-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 11px 14px;
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-danger-bg);
+    border: 1px solid #F2C4C7;
+    color: var(--pr-danger-text);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.pr-inline-feedback[hidden] {
+    display: none;
+}
+
+.pr-inline-feedback .pr-icon {
+    color: var(--pr-danger-dot);
+    margin-top: 1px;
+}
+
+/* Owner Facility Context Strip, Form Cards, Checklists & Reviews */
+.pr-facility-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px 20px;
+    margin-bottom: 20px;
+    background: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-lg);
+    box-shadow: var(--pr-shadow-xs);
+}
+
+.pr-facility-banner-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.pr-facility-banner-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.pr-facility-banner-meta {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.pr-form-card {
+    max-width: 820px;
+}
+
+.pr-info-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-surface-subtle);
+    border: 1px solid var(--pr-border);
+    font-size: 13px;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-weekly-grid {
+    display: grid;
+    gap: 10px;
+}
+
+.pr-weekly-row {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+}
+
+.pr-weekly-day {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--pr-ink);
+}
+
+.pr-override-list {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--pr-border);
+}
+
+.pr-override-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-surface-subtle);
+    border: 1px solid var(--pr-border);
+}
+
+.pr-checklist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 9px;
+}
+
+.pr-checklist li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-checklist li.is-done {
+    color: var(--pr-success-text);
+    font-weight: 500;
+}
+
+.pr-checklist li.is-missing {
+    color: var(--pr-muted);
+}
+
+.pr-review-list {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.pr-review-card {
+    background: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-lg);
+    box-shadow: var(--pr-shadow-xs);
+    padding: 20px 22px;
+    display: grid;
+    gap: 14px;
+}
+
+.pr-review-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.pr-stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: #D49B00;
+}
+
+.pr-stars .is-empty {
+    color: #D3DDD8;
+}
+
+.pr-review-body {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--pr-ink);
+}
+
+.pr-owner-reply {
+    padding: 13px 16px;
+    border-radius: var(--pr-radius-md);
+    background: #F3F8F5;
+    border: 1px solid #D3E6DA;
+    border-left: 3px solid var(--pr-forest);
+    display: grid;
+    gap: 5px;
+}
+
+.pr-owner-reply-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--pr-forest);
+}
+
+.pr-review-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--pr-border);
+}
+
+.pr-action-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+}
+
+.pr-metric-value--danger {
+    color: var(--pr-danger-text);
+}
+
+.pr-metric-value--money {
+    font-size: clamp(22px, 2vw, 28px);
 }
 
 /* Disclosure Panels */
@@ -2358,6 +2714,24 @@ a:hover {
 
     .pr-step-actions .pr-btn {
         flex: 1 1 auto;
+    }
+
+    .pr-weekly-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pr-weekly-day {
+        grid-column: 1 / -1;
+        margin-top: 4px;
+    }
+
+    .pr-filter-bar .pr-field {
+        min-width: 0;
+        flex: 1 1 100%;
+    }
+
+    .pr-filter-bar .pr-btn {
+        width: 100%;
     }
 }
 

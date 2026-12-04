@@ -1,5 +1,15 @@
 # PickleReserve Implementation Notes
 
+## Owner assignment and reporting
+
+The Owner application records a business name and a free-text address. It has no facility foreign key. Admin approval now verifies a real barangay and Public/Private classification and provisions a Pending Approval facility and active assignment using the same transaction as the role change, audit and notification. The Owner signs out and back in after approval. They can configure an unpublished listing, which stays outside Player discovery until publication.
+
+For an existing orphaned approval, Admin opens Owner Applications, selects the documented approved Owner, verifies the facility details against the supporting documents, and records the repair reason. The repair records the application, Owner and new facility in the audit record. It refuses any assignment history or exact existing match in the selected barangay. Review similar names and addresses before proceeding. When the verified facility already exists, use the audited assignment correction under Listings. This release adds no migration and includes no automatic repair on page load.
+
+The [Owner frontend handoff](OWNER_FRONTEND_HANDOFF.md) defines metric scope, routes, form inputs and empty states. Confirmed refund reporting uses the recorded payment amount, or the explicit amount on a completed historical refund record. Rows without a reliable historical amount show it as unavailable. The reporting scope is the selected facility, with monthly verified totals based on Manila calendar boundaries.
+
+Proposed schema changes pending approval include nullable court description and location detail, a separate nullable Indoor/Outdoor/Mixed classification, an approved surface vocabulary, and private court-photo storage with a scoped upload and an authorized serving route. Backward-compatible nullable columns would preserve historical entries. Public/Private continues to classify facilities and is never used for court type or surface. Public facility ratings could aggregate reservation-linked reviews while retaining the court in each review’s context. Public court ratings instead aggregate at the court level. Either option can reuse the current review linkage and needs an approved publication and moderation policy.
+
 The December 1, 2026 notes below document earlier decisions. See **PickleReserve v3 setup** for current deployment instructions.
 
 ## Business choices kept from the existing project

@@ -64,10 +64,13 @@ function storePrivateUpload(array $upload, string $category): string
     }
 
     if (!class_exists('finfo')) {
-        throw new PrivateStorageError('The server could not validate the upload.', 503, 'fileinfo_unavailable');
+        throw new PrivateStorageError('Document validation is unavailable because PHP Fileinfo is disabled. Contact the site administrator.', 503, 'fileinfo_unavailable');
     }
     $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $mime = $finfo->file($upload['tmp_name']);
+    $mime = @$finfo->file($upload['tmp_name']);
+    if ($mime === false) {
+        throw new PrivateStorageError('The server could not inspect the uploaded file. Please upload it again.', 503, 'fileinfo_read_failed');
+    }
     $extension = match ($mime) {
         'image/jpeg' => '.jpg',
         'image/png' => '.png',

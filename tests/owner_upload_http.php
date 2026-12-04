@@ -88,6 +88,14 @@ try {
         if (!isset($keys[1]) || $keys[0] === $keys[1] || file_get_contents("$storage/$keys[0]") !== file_get_contents("$storage/$keys[1]")) {
             throw new RuntimeException('Same JPG must be accepted as two independently saved documents.');
         }
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==', true);
+        $other = uploadRequest($address, [
+            ['business_document', 'fixture.PNG', $png],
+            ['facility_document', 'fixture.pdf', "%PDF-1.4\n%%EOF\n"],
+        ]);
+        if (!isset($other[1]) || !str_ends_with($other[0], '.png') || !str_ends_with($other[1], '.pdf')) {
+            throw new RuntimeException('PNG and PDF documents must be accepted using their detected types.');
+        }
         foreach ([
             ['bad.jpg', 'plain text', 'unsupported_mime'],
             ['bad.png', $same[0][2], 'extension_mismatch'],
@@ -102,7 +110,7 @@ try {
             throw new RuntimeException('Public storage must be rejected before creation.');
         }
     });
-    echo "6 real multipart storage cases passed.\n";
+    echo "7 real multipart storage cases passed.\n";
 } finally {
     foreach (glob($storage . '/owner-applications/*') as $file) unlink($file);
     if (is_dir($storage . '/owner-applications')) rmdir($storage . '/owner-applications');

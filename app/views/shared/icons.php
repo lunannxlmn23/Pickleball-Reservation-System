@@ -83,6 +83,10 @@ if (!function_exists('pr_icon')) {
             'credit-card' => '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6.5 15h3.5"/>',
             'sliders' => '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>',
             'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+            'star' => '<polygon points="12 2.75 14.95 8.72 21.54 9.68 16.77 14.33 17.9 20.9 12 17.8 6.1 20.9 7.23 14.33 2.46 9.68 9.05 8.72 12 2.75"/>',
+            'star-filled' => '<polygon points="12 2.75 14.95 8.72 21.54 9.68 16.77 14.33 17.9 20.9 12 17.8 6.1 20.9 7.23 14.33 2.46 9.68 9.05 8.72 12 2.75" fill="currentColor"/>',
+            'message-square' => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+            'flag' => '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
         ];
 
         $body = $paths[$name] ?? '';

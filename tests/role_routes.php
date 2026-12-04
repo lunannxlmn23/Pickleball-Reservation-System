@@ -89,6 +89,7 @@ $routes = [
     'player/payment_receipt.php' => ['GET', ['player'], 404],
 ];
 $helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owner_data.php', 'app/player/player_data.php',
+    'app/owner/settings.php', 'app/owner/reporting.php', 'app/views/owner/financial_report.php',
     'app/owner/schedule_calendar.php', 'app/owner/court_operations.php', 'app/owner/reservation_operations.php', 'app/views/owner/controls.php',
     'app/player/disputes.php', 'app/player/account.php', 'app/views/player/dashboard.php', 'app/admin/operations.php', 'app/views/admin/operations.php'];
 $files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
@@ -286,8 +287,9 @@ PHP);
                 && str_contains($update, 'hold_expires_at > UTC_TIMESTAMP()') && str_contains($update, '? > UTC_TIMESTAMP()')
                 && $values === ['Synthetic cancellation', (int) ($status === 'Confirmed'), 14, $status, $start],
                 'Cancellation must retain reason, actor, time, strict cutoff, and refund requirement.');
-            verify(str_contains($audit, 'INSERT INTO audit_logs') && $auditValues[0] === 1 && $auditValues[1] === 14
-                && json_decode($auditValues[2], true)['refund_required'] === ($status === 'Confirmed'), 'Cancellation must audit the actor and refund requirement.');
+            verify(str_contains($audit, 'INSERT INTO audit_logs')
+                && array_slice($auditValues, 0, 4) === [1, 'cancel_reservation', 'reservation', 14]
+                && json_decode($auditValues[4], true)['refund_required'] === ($status === 'Confirmed'), 'Cancellation must audit the actor and refund requirement.');
         } else {
             verify($result['writes'] === [], 'An ineligible cancellation must never persist a write.');
         }

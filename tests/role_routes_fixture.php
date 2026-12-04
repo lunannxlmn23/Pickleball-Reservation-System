@@ -112,6 +112,20 @@ class mysqli
         } elseif (str_contains($sql, 'AS today_count')) {
             $this->assertScope($sql, $args, 5);
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
+        } elseif (str_contains($sql, 'COUNT(DISTINCT r.player_id) AS players')) {
+            $rows = [array_fill_keys(['total','players','active'],0)];
+        } elseif (str_contains($sql, 'AS active_courts') && str_contains($sql, 'AS available')) {
+            $rows = [array_fill_keys(['courts','active_courts','available'],0)];
+        } elseif (str_contains($sql, 'AS outstanding') && str_contains($sql, 'AS net')) {
+            $rows = [array_fill_keys(['due','outstanding','overdue','completed','verified','month','net'],0)];
+        } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM reservation_reviews v')) {
+            $this->assertScope($sql, $args, 0);
+            $rows = [['total'=>0]];
+        } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id')) {
+            $this->assertScope($sql, $args, 0);
+            $rows = [];
+        } elseif (str_contains($sql, 'FROM reservation_reviews v JOIN reservations r')) {
+            $this->assertScope($sql, $args, 0);
         } elseif (str_contains($sql, 'AS upcoming') && str_contains($sql, 'r.player_id=?')) {
             $rows = [array_fill_keys(['total', 'cancelled', 'upcoming'], 0)];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
@@ -182,7 +196,7 @@ class mysqli
 
     private function assertScope(string $sql, array $args, int $ownerParam): void
     {
-        if (!str_contains($sql, 'a.owner_id = ?') || !str_contains($sql, "a.assignment_status = 'Active'")
+        if (!preg_match('/a\.owner_id\s*=\s*\?/', $sql) || !preg_match("/a\.assignment_status\s*=\s*'Active'/", $sql)
             || $args[$ownerParam] !== 1) {
             throw new LogicException('Missing active Owner A scope');
         }

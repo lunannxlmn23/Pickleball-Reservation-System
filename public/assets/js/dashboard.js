@@ -67,4 +67,29 @@
             button.classList.toggle('is-revealed', reveal);
         });
     });
+
+    // Shared accessible <dialog> helpers
+    const dialogTriggers = new WeakMap();
+    document.querySelectorAll('[data-dialog-open]').forEach((trigger) => {
+        trigger.addEventListener('click', () => {
+            const id = trigger.getAttribute('data-dialog-open');
+            const dialog = id ? document.getElementById(id) : null;
+            if (!dialog || typeof dialog.showModal !== 'function') return;
+            dialogTriggers.set(dialog, trigger);
+            if (!dialog.open) dialog.showModal();
+        });
+    });
+
+    document.querySelectorAll('dialog.pr-dialog').forEach((dialog) => {
+        dialog.querySelectorAll('[data-dialog-close]').forEach((btn) => {
+            btn.addEventListener('click', () => dialog.close());
+        });
+        dialog.addEventListener('click', (event) => {
+            if (event.target === dialog) dialog.close();
+        });
+        dialog.addEventListener('close', () => {
+            const trigger = dialogTriggers.get(dialog);
+            if (trigger && typeof trigger.focus === 'function') trigger.focus();
+        });
+    });
 })();

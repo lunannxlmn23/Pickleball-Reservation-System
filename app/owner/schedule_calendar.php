@@ -28,11 +28,13 @@ function ownerWindow(string $opens, string $closes): ?array
 
 function ownerReadWeekly(mixed $posted): array
 {
-    if (!is_array($posted) || array_keys($posted) !== range(1, 7)) {
+    $days = range(1, 7);
+    if (!is_array($posted) || count($posted) !== count($days) || array_diff($days, array_keys($posted))) {
         throw new OwnerError('Provide hours for each day of the week.', 400);
     }
     $weekly = [];
-    foreach ($posted as $day => $values) {
+    foreach ($days as $day) {
+        $values = $posted[$day];
         if (!is_array($values) || count($values) !== 2
             || !is_string($values['open'] ?? null) || !is_string($values['close'] ?? null)) {
             throw new OwnerError('Provide an opening and closing hour for each day.', 400);
@@ -45,6 +47,9 @@ function ownerReadWeekly(mixed $posted): array
 function ownerSaveCalendar(mysqli $db, int $ownerId, string $action, int $courtId): array
 {
     $court = ownerLockCourt($db, $ownerId, $courtId);
+    if (!in_array($court['listing_status'], ['Active', 'Pending Approval'], true)) {
+        throw new OwnerError('An Admin must reinstate this facility before its schedule can change.', 409);
+    }
     if ($action === 'save_weekly_hours') {
         $weekly = ownerReadWeekly($_POST['weekly'] ?? null);
         $db->execute_query('DELETE FROM court_weekly_hours WHERE court_id = ?', [$courtId]);
@@ -101,7 +106,7 @@ function ownerCalendarHours(array $court, array $weekly, array $dates, DateTimeI
 function ownerGenerateCalendar(mysqli $db, array $court): array
 {
     $total = ['added' => 0, 'held' => 0, 'changed' => 0];
-    if ($court['court_status'] !== 'Active' || $court['listing_status'] !== 'Active') {
+    if ($court['court_status'] !== 'Active' || !in_array($court['listing_status'], ['Active', 'Pending Approval'], true)) {
         return $total;
     }
     $courtId = (int) $court['court_id'];

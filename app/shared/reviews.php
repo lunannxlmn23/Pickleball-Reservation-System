@@ -38,15 +38,27 @@ function submitReservationReview(mysqli $db, int $player, int $reservation, int 
         [$reservation, $rating, $body]);
 }
 
-function ownerReviewRows(mysqli $db, int $owner, int $facility): array
+function ownerReviewRows(mysqli $db, int $owner, int $facility, int $page = 1, string $search = '', ?int $rating = null): array
 {
-    return $db->execute_query("SELECT v.review_id, v.rating, v.body, v.owner_reply, f.facility_name, c.court_name,
-        q.report_id, q.decision FROM reservation_reviews v JOIN reservations r ON r.reservation_id=v.reservation_id
+    $from = "FROM reservation_reviews v JOIN reservations r ON r.reservation_id=v.reservation_id
         JOIN court_schedules s ON s.schedule_id=r.schedule_id JOIN courts c ON c.court_id=s.court_id
         JOIN facilities f ON f.facility_id=c.facility_id JOIN facility_owners a ON a.facility_id=f.facility_id
         LEFT JOIN review_reports q ON q.review_id=v.review_id
-        WHERE a.owner_id=? AND a.facility_id=? AND a.assignment_status='Active'
-        ORDER BY v.review_id DESC LIMIT 100", [$owner, $facility])->fetch_all(MYSQLI_ASSOC);
+        WHERE a.owner_id=? AND a.facility_id=? AND a.assignment_status='Active'";
+    $values = [$owner,$facility];
+    if ($rating !== null) {
+        $from .= " AND v.rating=? AND (q.decision IS NULL OR q.decision<>'hidden')";
+        $values[] = $rating;
+    }
+    if ($search !== '') {
+        $from .= " AND (LOCATE(?,c.court_name)>0 OR LOCATE(?,r.booking_reference)>0
+            OR ((q.decision IS NULL OR q.decision<>'hidden') AND LOCATE(?,v.body)>0))";
+        array_push($values,$search,$search,$search);
+    }
+    return ownerPage($db,$from,"v.review_id,v.rating,r.booking_reference,v.created_at,c.court_name,
+        CASE WHEN q.decision='hidden' THEN NULL ELSE v.body END AS body,
+        CASE WHEN q.decision='hidden' THEN NULL ELSE v.owner_reply END AS owner_reply,
+        q.report_id,q.decision",'v.review_id DESC',$values,$page);
 }
 
 function ownerReviewAction(mysqli $db, int $owner, int $review, string $action, string $text): int

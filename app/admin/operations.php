@@ -193,7 +193,8 @@ function adminExecuteAction(mysqli $db, int $adminId): string
     $action = postString('action');
     $fields = match ($action) {
         'edit_profile' => ['id', 'fullname', 'username', 'email'],
-        'approve_application' => ['id'],
+        'approve_application' => ['id', 'barangay_id', 'facility_type'],
+        'repair_application_assignment' => ['id', 'barangay_id', 'facility_type', 'reason'],
         'reject_application', 'suspend_user', 'reactivate_user' => ['id', 'reason'],
         'suspend_listing', 'reinstate_listing' => ['id', 'reason'],
         'decide_dispute', 'resolve_review_report' => ['id', 'decision', 'reason'],
@@ -215,6 +216,7 @@ function adminExecuteAction(mysqli $db, int $adminId): string
     $message = match ($action) {
         'edit_profile' => adminEditProfile($db, $id),
         'approve_application' => adminReviewApplication($db, $adminId, $id, true),
+        'repair_application_assignment' => adminReviewApplication($db, $adminId, $id, true, true),
         'suspend_listing', 'reinstate_listing' => adminModerateListing($db, $adminId, $id, $action, $reason),
         'decide_dispute' => adminDecideDispute($db, $adminId, $id, postString('decision'), $reason),
         'resolve_review_report' => adminResolveReviewReport($db, $adminId, $id, postString('decision'), $reason),
@@ -226,7 +228,7 @@ function adminExecuteAction(mysqli $db, int $adminId): string
         'save_platform_settings' => adminSaveSettings($db, $adminId),
     };
     $targetType = match ($action) {
-        'approve_application', 'reject_application' => 'owner_application',
+        'approve_application', 'reject_application', 'repair_application_assignment' => 'owner_application',
         'suspend_listing', 'reinstate_listing' => 'facility_listing',
         'decide_dispute' => 'dispute',
         'resolve_review_report' => 'review_report',

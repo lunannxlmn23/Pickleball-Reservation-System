@@ -42,6 +42,19 @@ Scope comes from the 13 sections of the v3 plan. The original database remains o
 | 6.3, 8, 11 | Discovery classification and verified photos | Pending Approval. The current data model has Public/Private facility classification. An optional Indoor/Outdoor/Mixed court classification and a separately governed surface vocabulary could support the reference filters. Nullable values would preserve historical listings. Real photos require a source and a maintenance workflow. Current images visibly say “Illustrative photo.” |
 | 6.3, 6.7, 7 | Receipt timing and facility suspension | The timing check is verified. A synthetic HTTP receipt started before expiry and waited on the reservation lock until after expiry. It returned 409 and left no payment, uploaded file or Pending transition. The suspension policy remains Pending Approval. Suspension cancels future Held and Confirmed reservations. Pending remains in Owner review. A future policy can retain Owner review during suspension or introduce an audited review pause and explicit refund handling. |
 
+## Owner completion review
+
+| Plan section | Requirement | Result |
+| --- | --- | --- |
+| 4, 6.1, 6.2, 8, 10 | Approval, Owner promotion, facility and active assignment | Implemented. The disposable suite verified approval after resubmission, duplicate rejection, unpublished operations and documented legacy repair. Repair of the existing original record remains unapplied. |
+| 6.2, 6.3, 8, 11 | Dashboard metrics, reservation details and scoped filters | Implemented. Scope and calculations exercised on disposable MySQL. Dashboard counts are portfolio-wide and Recent Reservations lists the selected facility. |
+| 6.2, 6.4, 7, 8 | Court rates, deposits, and one-hour weekly and date scheduling | Implemented. Disposable tests cover unpublished generation and published visibility, protected booked slots, and existing court rules. Court-specific description/location, Indoor/Outdoor, surface and actual court photos require approval for schema changes. |
+| 6.5, 6.6, 7, 8 | Cancellation, attendance, refund completion and earnings | Implemented. Disposable tests cover status guards, timing boundaries, audit and receipt/refund totals. Existing Player cancellation behavior remains provisional. |
+| 6.2, 8, 10, 11 | Owner profile, password, facility information and payment instructions | Implemented. The profile and password writes were exercised for an unassigned synthetic Owner. End-to-end browser validation of all newly connected controls is still outstanding. |
+| 6.8, 12, 13 | Read, reply, report and moderate reviews | Implemented for the Owner. Disposable MySQL verified review submission for a completed reservation, scoped lookup, filtering, one reply and one report. Public rating placement awaits approval. Admin moderation was preserved and was outside the latest HTTP smoke test. |
+
+The disposable HTTP workflow exercised Owner registration with two verification uploads, Pending Player access, Admin approval, repeat approval rejection, sign-in as Owner, all eight Owner views, court creation and editing, weekly hours submitted out of order, payment instructions, publication, Player hold and receipt upload, Owner confirmation, cancellation, refund recording and duplicate refund rejection. The database suites covered attendance, check-in and result timing separately. Detailed visual comparison with the nine requested Owner screenshots remains outstanding.
+
 ### Decisions still open
 
 | Decision | Implementation impact and options |

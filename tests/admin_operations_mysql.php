@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../app/admin/operations.php';
 require_once __DIR__ . '/../app/player/disputes.php';
 require_once __DIR__ . '/../app/owner/schedule_calendar.php';
+require_once __DIR__ . '/../app/owner/settings.php';
 
 $data = realpath($argv[1] ?? '');
 if (!$data || basename($data) !== 'Data' || !preg_match('/^PickleReserve-Cancellation-[a-f0-9]{32}$/', basename(dirname($data)))
@@ -60,6 +61,12 @@ $bookings = array_column(adminRows($db, "SELECT reservation_id, booking_referenc
 
 $db->begin_transaction();
 try {
+    foreach (['PR-DEMO-1'=>3,'PR-DEMO-2'=>4,'PR-DEMO-3'=>5] as $reference=>$days) {
+        $db->execute_query('UPDATE court_schedules s JOIN reservations r ON r.schedule_id=s.schedule_id
+            SET s.start_time=TIMESTAMPADD(DAY,?,UTC_TIMESTAMP()),
+                s.end_time=TIMESTAMPADD(HOUR,1,TIMESTAMPADD(DAY,?,UTC_TIMESTAMP()))
+            WHERE r.reservation_id=?', [$days,$days,(int)$bookings[$reference]]);
+    }
     // The browser smoke suite can add paid reservations to the same synthetic facility.
     // Count the independent fixtures before exercising the Admin mutations.
     [$startingPayments, $startingRefunds] = adminPaymentsOverview($db, $facility);
@@ -80,6 +87,9 @@ try {
     verify(!playerDisputeEligible('Completed', true, $end, 48, $end), 'Completed cannot be disputed.');
 
     $noShow = (int) $bookings['PR-DEMO-5'];
+    $db->execute_query("UPDATE court_schedules s JOIN reservations r ON r.schedule_id=s.schedule_id
+        SET s.start_time=UTC_TIMESTAMP()-INTERVAL 2 HOUR,s.end_time=UTC_TIMESTAMP()-INTERVAL 1 HOUR
+        WHERE r.reservation_id=?", [$noShow]);
     $evidence = null;
     blocked(404, fn () => playerOpenDispute($db, $player2, $noShow, 'Wrong Player', $evidence));
     playerOpenDispute($db, $player1, $noShow, 'Synthetic review request', $evidence);
@@ -147,8 +157,9 @@ try {
     $draft = (int) $db->insert_id;
     verify(!adminApplications($db, $draft)['rows'], 'Incomplete submissions are hidden.');
     blocked(404, fn () => action($db, $admin, 'approve_application', ['id' => $draft]));
-    $db->execute_query("UPDATE owner_applications SET business_name = 'Synthetic', business_type = 'individual',
-        business_address = 'Synthetic', contact_number = '5550100' WHERE application_id = ?", [$draft]);
+    $db->execute_query("UPDATE owner_applications SET business_name = ?, business_type = 'individual',
+        business_address = 'Synthetic Address', contact_number = '5550100' WHERE application_id = ?",
+        ['Synthetic '.bin2hex(random_bytes(8)), $draft]);
     foreach (['business','facility'] as $type) {
         $db->execute_query('INSERT INTO owner_application_documents (application_id,document_type,storage_key) VALUES (?,?,?)',
             [$draft, $type, 'owner-applications/' . str_repeat($type === 'business' ? 'a' : 'b', 64) . '.pdf']);
@@ -158,8 +169,52 @@ try {
     action($db, $admin, 'reject_application', ['id' => $draft, 'reason' => 'Synthetic rejection']);
     verify(adminApplications($db, $draft)['rows'][0]['rejection_reason'] === 'Synthetic rejection', 'Applicant reason is retained.');
     $db->execute_query("UPDATE owner_applications SET application_status = 'pending' WHERE application_id = ?", [$draft]);
-    action($db, $admin, 'approve_application', ['id' => $draft]);
+    $barangay = (int) $db->query('SELECT barangay_id FROM barangays ORDER BY barangay_id LIMIT 1')->fetch_row()[0];
+    $approval = ['id' => $draft, 'barangay_id' => $barangay, 'facility_type' => 'Private'];
+    action($db, $admin, 'approve_application', $approval);
     verify(adminApplications($db, $draft)['rows'][0]['application_status'] === 'approved', 'Resubmission may be approved.');
+    $assigned = ownerFacilities($db, $player2);
+    verify(count($assigned) === 1 && $assigned[0]['listing_status'] === 'Pending Approval', 'Approval creates one unpublished assigned facility.');
+    blocked(409, fn () => action($db, $admin, 'approve_application', $approval));
+    blocked(409, fn () => action($db, $admin, 'repair_application_assignment', $approval + ['reason'=>'Already assigned']));
+    $_POST = ['court_name'=>'Synthetic Approval Court','hourly_rate'=>'120','deposit_percent'=>'25'];
+    ownerSaveCourt($db, $player2, 'create_court', (int) $assigned[0]['facility_id']);
+    verify(count(ownerCourts($db, $player2, (int) $assigned[0]['facility_id'])) === 1, 'New Owner can add a court before publishing.');
+    $newFacility = (int) $assigned[0]['facility_id'];
+    $newCourt = (int) ownerCourts($db,$player2,$newFacility)[0]['court_id'];
+    $_POST = ['weekly'=>array_reverse(array_fill(1,7,['open'=>'08:00','close'=>'10:00']), true)];
+    ownerSaveCalendar($db,$player2,'save_weekly_hours',$newCourt);
+    verify((int)$db->execute_query('SELECT COUNT(*) FROM court_schedules WHERE court_id=?',[$newCourt])->fetch_row()[0] >= 58,
+        'Unpublished facility can generate the rolling schedule.');
+    $day = new DateTimeImmutable('tomorrow',new DateTimeZone('Asia/Manila'));
+    verify(!playerAvailableSlots($db,'',$day,playerSchemaCapabilities($db),'',$newCourt),'Unpublished slots remain private.');
+    ownerPublishListing($db,$player2,$newFacility);
+    verify(count(playerAvailableSlots($db,'',$day,playerSchemaCapabilities($db),'',$newCourt)) === 2,'Publishing exposes eligible slots.');
+
+    $db->execute_query("INSERT INTO users (fullname,username,email,password,role) VALUES (?,?,?,?,'owner')",
+        ['Synthetic Missing Owner','pr_repair_'.bin2hex(random_bytes(5)),bin2hex(random_bytes(6)).'@example.test',password_hash('Synthetic-pass',PASSWORD_BCRYPT)]);
+    $legacyOwner=(int)$db->insert_id;
+    verify(ownerFacilities($db,$legacyOwner) === [], 'An unassigned Owner has no facility data.');
+    $_POST = ['fullname'=>'Synthetic Owner Profile','username'=>'pr_profile_'.bin2hex(random_bytes(5)),
+        'email'=>bin2hex(random_bytes(6)).'@example.test'];
+    ownerSaveAccount($db,$legacyOwner,'save_profile');
+    verify(adminRows($db,'SELECT fullname FROM users WHERE id=?',[$legacyOwner])[0]['fullname'] === $_POST['fullname'],
+        'An unassigned Owner can update their own profile.');
+    $_POST = ['current_password'=>'Synthetic-pass','new_password'=>'New-Synthetic-pass','confirm_password'=>'New-Synthetic-pass'];
+    ownerSaveAccount($db,$legacyOwner,'change_password');
+    verify(password_verify('New-Synthetic-pass',adminRows($db,'SELECT password FROM users WHERE id=?',[$legacyOwner])[0]['password']),
+        'An unassigned Owner can update their own password.');
+    $db->execute_query("INSERT INTO owner_applications (user_id,business_name,business_type,business_address,contact_number,application_status)
+        VALUES (?,'Synthetic Repair','individual','Repair Address','5550100','approved')",[$legacyOwner]);
+    $legacyApplication=(int)$db->insert_id;
+    foreach (['business','facility'] as $type) {
+        $db->execute_query('INSERT INTO owner_application_documents (application_id,document_type,storage_key) VALUES (?,?,?)',
+            [$legacyApplication,$type,'owner-applications/'.bin2hex(random_bytes(32)).'.pdf']);
+    }
+    $repair = array_replace($approval,['id'=>$legacyApplication,'reason'=>'Verified orphaned approval']);
+    action($db,$admin,'repair_application_assignment',$repair);
+    verify(count(ownerFacilities($db,$legacyOwner)) === 1,'Repair provisions a documented orphaned approval.');
+    blocked(409,fn()=>action($db,$admin,'repair_application_assignment',$repair));
 
     $assignment = (int) adminRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE facility_id = ? AND owner_id = ?', [$facility, $owner])[0]['facility_owner_id'];
     action($db, $admin, 'deactivate_assignment', ['id' => $assignment, 'facility_id' => $facility, 'reason' => 'Correct assignment']);

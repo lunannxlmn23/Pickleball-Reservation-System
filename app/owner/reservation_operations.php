@@ -14,7 +14,8 @@ function ownerResultAllowed(string $action, string $status, ?string $checkIn, st
 {
     return match ($action) {
         'check_in' => $status === 'Confirmed' && $checkIn === null,
-        'mark_completed' => $status === 'Checked In' && $checkIn !== null && $checkIn <= $now,
+        'mark_completed' => $status === 'Checked In' && $checkIn !== null && $checkIn <= $now
+            && strtotime($now . ' UTC') >= strtotime($start . ' UTC') + 3600,
         'mark_no_show' => $status === 'Confirmed' && $checkIn === null
             && strtotime($now . ' UTC') >= strtotime($start . ' UTC') + $grace * 60,
         default => false,
@@ -61,13 +62,17 @@ function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reserv
 
 function ownerRecordRefund(mysqli $db, int $ownerId, int $reservationId, string $reference): string
 {
-    $db->execute_query("UPDATE reservations SET refund_done_at = UTC_TIMESTAMP(), refund_done_by = ?, refund_reference = ?
-        WHERE reservation_id = ? AND refund_required = 1 AND refund_done_at IS NULL",
+    $db->execute_query("UPDATE reservations r SET refund_done_at = UTC_TIMESTAMP(), refund_done_by = ?, refund_reference = ?
+        WHERE reservation_id = ? AND refund_required = 1 AND refund_done_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM payments p JOIN refunds f ON f.payment_id=p.payment_id
+            WHERE p.reservation_id=r.reservation_id AND f.refund_status='Completed')",
         [$ownerId, $reference, $reservationId]);
     if ($db->affected_rows !== 1) {
         throw new OwnerError('This reservation has no outstanding refund to record.', 409);
     }
     ownerAudit($db, $ownerId, 'record_refund', 'reservation', $reservationId, ['reference' => $reference]);
+    $recipient = ownerRows($db, 'SELECT player_id,booking_reference FROM reservations WHERE reservation_id=?', [$reservationId])[0];
+    notifyUser($db, (int) $recipient['player_id'], 'The facility recorded a completed refund for ' . $recipient['booking_reference'] . '.');
     return 'Refund completion recorded.';
 }
 

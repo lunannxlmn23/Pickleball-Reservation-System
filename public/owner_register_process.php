@@ -81,6 +81,7 @@ try {
             => 'That username or email is already in use. Sign in to apply with your existing account.',
         default => 'The application could not be saved. Please try again.',
     };
-    error_log('PickleReserve Owner registration failed: ' . get_class($error) . ' code=' . $error->getCode());
+    $reason = $error instanceof PrivateStorageError ? ' reason=' . $error->reason : '';
+    error_log('PickleReserve Owner registration failed: ' . get_class($error) . ' code=' . $error->getCode() . $reason);
     header('Location: register.php?as=owner', true, 303);
 }
