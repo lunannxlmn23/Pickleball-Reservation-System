@@ -136,7 +136,7 @@ $applicationLabel = $role === 'player'
                 </div>
                 <p style="margin-bottom:6px;font-weight:600;color:var(--pr-ink);">
                     <?= applicationEscape($application['business_name'] ?? 'Business details submitted') ?>
-                    <span class="pr-muted pr-mono" style="font-weight:400;"> Â· Submitted <?= applicationEscape($application['application_date']) ?></span>
+                    <span class="pr-muted pr-mono" style="font-weight:400;"> &middot; Submitted <?= applicationEscape($application['application_date']) ?></span>
                 </p>
                 <p class="pr-muted">You retain full Player access to browse and reserve courts while our Admin team reviews your verification documents.</p>
             </div>

@@ -47,7 +47,7 @@ document.querySelectorAll('[data-player-action]').forEach(form => {
                 window.location.assign(result.redirect);
                 return;
             }
-            showFeedback(result.message || 'The request could not be completed. Try again.', !result.success);
+            showFeedback(result.message || 'The request could not be completed. Try again.', !response.ok || !result.success);
         } catch {
             showFeedback('The request could not be completed. Try again.', true);
         }

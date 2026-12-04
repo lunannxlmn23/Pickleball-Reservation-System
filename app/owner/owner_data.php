@@ -196,7 +196,10 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
         p.receipt_path, p.submitted_at,
-        t.check_in, t.check_out, f.refund_status', 's.start_time DESC, r.reservation_id DESC', $params, $page, $size);
+        t.check_in, t.check_out,
+        CASE WHEN r.refund_done_at IS NOT NULL OR f.refund_status = \'Completed\' THEN \'Completed\'
+             WHEN r.refund_required = 1 THEN \'Required\' ELSE f.refund_status END AS refund_status',
+        's.start_time DESC, r.reservation_id DESC', $params, $page, $size);
 }
 
 function ownerCanCancelReservation(string $status, ?string $expiresAt, string $startTime, string $now): bool

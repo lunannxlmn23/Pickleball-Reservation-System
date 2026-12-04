@@ -5,6 +5,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+require_once __DIR__ . '/../app/shared/job_runtime.php';
+reportJobFailures('Reservation hold expiry');
 require_once __DIR__ . '/../app/player/player_data.php';
 
 $db = playerDb();

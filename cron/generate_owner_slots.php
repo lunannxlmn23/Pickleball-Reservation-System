@@ -5,6 +5,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+require_once __DIR__ . '/../app/shared/job_runtime.php';
+reportJobFailures('Owner slot generation');
 require_once __DIR__ . '/../app/owner/schedule_calendar.php';
 
 $db = ownerDb();

@@ -45,7 +45,8 @@ function adminPaymentsOverview(mysqli $db, ?int $facility): array
     $date = 'COALESCE(r.refund_required_at,r.cancelled_at,r.updated_at,r.created_at)';
     $age = "GREATEST(0,TIMESTAMPDIFF(DAY,$date,UTC_TIMESTAMP()))";
     $overdue = "$age >= COALESCE(r.overdue_refund_days_snapshot,7)";
-    $due = $from . ' AND r.refund_required = 1 AND r.refund_done_at IS NULL';
+    $due = $from . " AND r.refund_required = 1 AND r.refund_done_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM refunds rf WHERE rf.payment_id = p.payment_id AND rf.refund_status = 'Completed')";
     try {
         $summary['overdue'] = adminRows($db, "SELECT f.facility_name, COUNT(*) AS total $due AND $overdue
             GROUP BY f.facility_id, f.facility_name ORDER BY total DESC", $args);
@@ -123,6 +124,7 @@ function adminDisputes(mysqli $db, ?int $id = null, bool $latest = false): array
         JOIN courts c ON c.court_id = s.court_id JOIN facilities f ON f.facility_id = c.facility_id';
     if ($id !== null) {
         $from .= ' LEFT JOIN payments pay ON pay.reservation_id = r.reservation_id
+            LEFT JOIN refunds rf ON rf.payment_id = pay.payment_id AND rf.refund_status = \'Completed\'
             LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
             LEFT JOIN users actor ON actor.id = COALESCE(r.no_show_confirmed_by, r.completed_by)
             LEFT JOIN users cancellation_actor ON cancellation_actor.id = (
@@ -131,7 +133,8 @@ function adminDisputes(mysqli $db, ?int $id = null, bool $latest = false): array
                 ORDER BY al.log_id DESC LIMIT 1)
             WHERE d.dispute_id = ?';
         return adminRows($db, "SELECT d.*, p.fullname, f.facility_name, c.court_name, r.booking_reference, r.reservation_status,
-            r.refund_required, r.refund_done_at, r.refund_reference, s.start_time, s.end_time, t.check_in, t.check_out,
+            r.refund_required, r.refund_done_at, r.refund_reference, rf.refund_id AS completed_refund_id,
+            s.start_time, s.end_time, t.check_in, t.check_out,
             COALESCE(actor.fullname, cancellation_actor.fullname) AS result_actor,
             COALESCE(r.no_show_confirmed_at,r.completed_at,r.cancelled_at) AS result_time,
             pay.payment_status, pay.amount, pay.receipt_path IS NOT NULL AS has_receipt

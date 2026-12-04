@@ -20,7 +20,7 @@ class FixtureRows
     public function fetch_assoc(): ?array { return array_shift($this->rows); }
 }
 
-class mysqli
+final class RouteFixtureDatabase
 {
     public int $affected_rows = 0;
     public int $insert_id = 1;
@@ -47,13 +47,13 @@ class mysqli
             || (($fixture['missing_disputes'] ?? false) && str_contains($sql, 'FROM disputes'))
             || (($fixture['missing_audit'] ?? false) && str_contains($sql, 'FROM audit_logs'))
             || (($fixture['missing_settings'] ?? false) && str_contains($sql, 'FROM platform_settings'))) {
-            throw new mysqli_sql_exception('Synthetic missing table', 1146);
+            throw new RouteFixtureSqlException('Synthetic missing table', 1146);
         }
         if (($fixture['missing_refunds'] ?? false) && str_contains($sql, 'r.refund_required_at')) {
-            throw new mysqli_sql_exception('Synthetic missing refund column', 1054);
+            throw new RouteFixtureSqlException('Synthetic missing refund column', 1054);
         }
         if (isset($fixture['application_sql_error']) && str_contains($sql, 'FROM owner_applications WHERE user_id = ?')) {
-            throw new mysqli_sql_exception('Synthetic error', $fixture['application_sql_error']);
+            throw new RouteFixtureSqlException('Synthetic error', $fixture['application_sql_error']);
         }
         $rows = [];
         if (str_contains($sql, 'FROM users WHERE id = ?')) {
@@ -146,6 +146,15 @@ class mysqli
             $rows = [];
         } elseif (str_contains($sql, 'AS pending') && str_contains($sql, 'AS players')) {
             $rows = [array_fill_keys(['pending','live','players'], 0)];
+        } elseif (str_starts_with($sql, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY')) {
+            $rows = [['barangay_id' => 9, 'barangay_name' => 'Synthetic Barangay']];
+        } elseif (!empty($fixture['admin_application']) && str_contains($sql, 'FROM owner_applications a JOIN users u')) {
+            $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
+                'application_id' => 10, 'application_status' => $fixture['admin_application'], 'application_date' => '2026-01-01',
+                'fullname' => 'Synthetic Applicant', 'username' => 'synthetic', 'email' => 'synthetic@example.test',
+                'business_name' => 'Synthetic Facility', 'document_ids' => '1,2', 'can_provision' => true,
+                'reviewed_at' => null, 'rejection_reason' => null,
+            ]];
         } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM disputes')) {
             $rows = [['total' => 0]];
         } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM review_reports')) {
@@ -203,16 +212,20 @@ class mysqli
     }
 }
 
-class mysqli_sql_exception extends RuntimeException
+final class RouteFixtureSqlException extends RuntimeException
 {
     public function getSqlState(): string { return 'HY000'; }
 }
+
+// Alias only inside the php -n fixture process, where mysqli is absent.
+class_alias(RouteFixtureDatabase::class, 'mysqli');
+class_alias(RouteFixtureSqlException::class, 'mysqli_sql_exception');
 
 $fixture = json_decode($argv[2], true, 512, JSON_THROW_ON_ERROR);
 $entry = $argv[1];
 $_SERVER['SCRIPT_FILENAME'] = $entry;
 $_SERVER['REQUEST_METHOD'] = $fixture['method'] ?? 'GET';
-$_SERVER['HTTP_ACCEPT'] = 'application/json';
+$_SERVER['HTTP_ACCEPT'] = $fixture['accept'] ?? 'application/json';
 $_SERVER['CONTENT_LENGTH'] = $fixture['content_length'] ?? 0;
 $_GET = $fixture['query'] ?? [];
 $_POST = $fixture['post'] ?? [];
@@ -229,8 +242,8 @@ register_shutdown_function(static function (): void {
     echo json_encode([
         'status' => http_response_code() ?: 200,
         'body' => $body,
-        'writes' => mysqli::$writes,
-        'transaction' => mysqli::$transaction,
+        'writes' => RouteFixtureDatabase::$writes,
+        'transaction' => RouteFixtureDatabase::$transaction,
     ], JSON_THROW_ON_ERROR);
 });
 require $entry;

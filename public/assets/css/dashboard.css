@@ -187,20 +187,27 @@ a:hover {
     width: var(--pr-sidebar-width);
     display: flex;
     flex-direction: column;
-    padding: 20px 0 18px;
+    padding: 16px 0 14px;
     background: var(--pr-sidebar-bg);
     color: #FFFFFF;
-    overflow-y: auto;
+    overflow: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     z-index: 30;
+}
+
+.pr-dashboard-shell > .sidebar::-webkit-scrollbar {
+    display: none;
 }
 
 .pr-dashboard-shell .sidebar-brand {
     display: flex;
     align-items: center;
     gap: 11px;
-    padding: 4px 20px 22px;
+    padding: 2px 20px 14px;
     color: #FFFFFF;
     text-decoration: none;
+    flex: 0 0 auto;
 }
 
 .pr-dashboard-shell .sidebar-brand-copy {
@@ -229,8 +236,8 @@ a:hover {
 .pr-dashboard-shell .sidebar-nav {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    padding: 6px 12px 16px;
+    gap: 2px;
+    padding: 4px 12px 10px;
 }
 
 .pr-dashboard-shell .sidebar-nav a,
@@ -239,8 +246,8 @@ a:hover {
     display: flex;
     align-items: center;
     gap: 11px;
-    min-height: 44px;
-    padding: 9px 14px;
+    min-height: 40px;
+    padding: 7px 14px;
     border-radius: var(--pr-radius-md);
     color: var(--pr-sidebar-text);
     font-size: 13.5px;
@@ -272,18 +279,19 @@ a:hover {
 
 .pr-dashboard-shell .sidebar-bottom {
     margin-top: auto;
-    padding: 14px 16px 2px;
+    padding: 10px 16px 2px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
+    flex: 0 0 auto;
 }
 
 .pr-onboarding-link {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 42px;
-    padding: 8px 13px;
+    min-height: 40px;
+    padding: 7px 13px;
     border-radius: var(--pr-radius-md);
     background: rgba(184, 233, 134, 0.12);
     color: #E5F5DF;
@@ -301,12 +309,12 @@ a:hover {
 
 .pr-dashboard-shell .sidebar-logout {
     width: 100%;
-    min-height: 44px;
+    min-height: 40px;
     display: flex;
     align-items: center;
     justify-content: flex-start;
     gap: 10px;
-    padding: 8px 14px;
+    padding: 7px 14px;
     border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: var(--pr-radius-md);
     background: transparent;
@@ -316,6 +324,40 @@ a:hover {
     font-weight: 500;
     cursor: pointer;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+@media (max-height: 680px) {
+    .pr-dashboard-shell > .sidebar {
+        padding: 12px 0 10px;
+    }
+
+    .pr-dashboard-shell .sidebar-brand {
+        padding: 0 18px 10px;
+    }
+
+    .pr-dashboard-shell .sidebar-nav {
+        gap: 1px;
+        padding: 2px 12px 6px;
+    }
+
+    .pr-dashboard-shell .sidebar-nav a,
+    .pr-dashboard-shell .pr-nav-disabled {
+        min-height: 34px;
+        padding: 5px 12px;
+        font-size: 13px;
+    }
+
+    .pr-dashboard-shell .sidebar-bottom {
+        padding: 6px 14px 2px;
+        gap: 6px;
+    }
+
+    .pr-dashboard-shell .sidebar-logout,
+    .pr-onboarding-link {
+        min-height: 36px;
+        padding: 6px 12px;
+        font-size: 13px;
+    }
 }
 
 .pr-dashboard-shell .sidebar-logout:hover {

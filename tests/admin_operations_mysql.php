@@ -237,6 +237,15 @@ try {
         'Existing booking snapshots stay unchanged.');
     $_GET = ['actor' => (string) $admin, 'operation' => 'decide_dispute'];
     verify(adminAuditPage($db)['total'] === 1, 'Audit filters match actor and action.');
+
+    [, $beforeLegacyRefund] = adminPaymentsOverview($db, $facility);
+    $db->execute_query("INSERT INTO refunds (payment_id, refund_amount, refund_method, refund_reason, refund_status, processed_at)
+        SELECT payment_id, amount, 'GCash', 'Synthetic historical refund', 'Completed', UTC_TIMESTAMP()
+        FROM payments WHERE reservation_id=?", [$noShow]);
+    [, $afterLegacyRefund] = adminPaymentsOverview($db, $facility);
+    verify($afterLegacyRefund['total'] === $beforeLegacyRefund['total'] - 1,
+        'A completed historical refund must disappear from the Admin due list, as it does for the Owner.');
+    verify(adminDisputes($db, $id)['completed_refund_id'] !== null, 'Dispute context recognizes a completed historical refund.');
     echo "$checks MySQL Phase 3 assertions passed.\n";
 } finally {
     $db->rollback();

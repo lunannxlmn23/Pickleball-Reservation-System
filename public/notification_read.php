@@ -44,6 +44,9 @@ runAuthPost(static function (): void {
         $conn->rollback();
         throw $error;
     }
+    if (in_array('application/json', array_map('trim', explode(',', $_SERVER['HTTP_ACCEPT'] ?? '')), true)) {
+        authResponse(200, true, 'Notifications updated.');
+    }
     header_remove('Content-Type');
     header('Location: ' . DASHBOARD_ROUTES[$role], true, 303);
 });

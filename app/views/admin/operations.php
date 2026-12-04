@@ -115,7 +115,15 @@ if (!isset($view, $adminId, $account)) {
                 <dt>Attendance</dt><dd class="pr-mono">Check-in: <?= h(adminDate($dispute['check_in'])) ?> · Checkout: <?= h(adminDate($dispute['check_out'])) ?></dd>
                 <dt>Result Recorded By</dt><dd><?= h($dispute['result_actor'] ?? 'Unavailable') ?> · <span class="pr-mono"><?= h(adminDate($dispute['result_time'])) ?></span></dd>
                 <dt>Refund Status</dt>
-                <dd><?= h($dispute['refund_done_at'] !== null ? 'Completion recorded: ' . $dispute['refund_reference'] : ($dispute['refund_required'] ? 'Refund required' : 'No refund due')) ?></dd>
+                <dd>
+                    <?php if ($dispute['refund_done_at'] !== null): ?>
+                        <?= h($dispute['refund_reference'] ? 'Completion recorded: ' . $dispute['refund_reference'] : 'Refund completed') ?>
+                    <?php elseif ($dispute['completed_refund_id'] !== null): ?>
+                        Refund completed
+                    <?php else: ?>
+                        <?= $dispute['refund_required'] ? 'Refund required' : 'No refund due' ?>
+                    <?php endif; ?>
+                </dd>
             </dl>
 
             <div class="pr-step-actions" style="margin-top:20px;">

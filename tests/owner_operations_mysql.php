@@ -176,10 +176,16 @@ try {
     ownerReservationChange($db, $owner, 'cancel_reservation', $pending, 'Synthetic closure');
     expect(ownerRefundsDue($db, $owner, $facility, 1)['total'] === 1, 'Refund list must show the assigned facility only.');
     expect(ownerRefundsDue($db, $owner, $facilities['b'], 1)['total'] === 0, 'Refund list must not expose another Owner.');
+    expect(ownerReservations($db, $owner, $facility, 1, reservationId: $pending)['rows'][0]['refund_status'] === 'Required',
+        'Reservation details show the outstanding refund.');
     ownerReservationChange($db, $owner, 'record_refund', $pending, 'Fixture reference');
     expect(ownerRefundsDue($db, $owner, $facility, 1)['total'] === 0 && auditCount($db, $owner, 'record_refund', $pending) === 1,
         'Recorded refund leaves the due list and is audited.');
     expect(ownerRows($db, 'SELECT payment_status FROM payments WHERE reservation_id = ?', [$pending])[0]['payment_status'] === 'Paid', 'External refund record must preserve payment history.');
+    $db->execute_query("INSERT INTO refunds (payment_id,refund_amount,refund_method,refund_reason,refund_status)
+        SELECT payment_id,amount,'GCash','Synthetic historical record','Pending' FROM payments WHERE reservation_id=?", [$pending]);
+    expect(ownerReservations($db, $owner, $facility, 1, reservationId: $pending)['rows'][0]['refund_status'] === 'Completed',
+        'An older pending refund record cannot override a recorded completion in reservation details.');
     denied(409, fn () => ownerReservationChange($db, $owner, 'record_refund', $pending, 'Duplicate'));
     $reportFilters = ['search'=>'','status'=>'Completed','from'=>null,'to'=>null,'page'=>1];
     [$refundSummary,$refundReport] = ownerFinancialReport($db,$owner,$facility,true,$reportFilters);

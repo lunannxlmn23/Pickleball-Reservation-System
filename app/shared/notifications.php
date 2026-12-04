@@ -107,6 +107,7 @@ function notificationBell(array $items): void
         </summary>
         <div class="pr-popover-card pr-notification-panel">
             <strong>Notifications</strong>
+            <p class="pr-small" role="alert" data-notification-feedback hidden></p>
             <?php notificationItems($items); ?>
         </div>
     </details>

@@ -551,7 +551,7 @@ try {
                         </a>
                     <?php endif; ?>
                 </div>
-                <?php adminTable($applications, ['Applicant', 'Submitted (Manila)', 'Business Details', 'Documents', 'Status', 'Review'], $params, static function ($row) { ?>
+                <?php adminTable($applications, ['Applicant', 'Submitted (Manila)', 'Business Details', 'Documents', 'Status', 'Review'], $params, static function ($row) use ($applicationBarangays) { ?>
                     <td>
                         <div class="pr-cell-entity">
                             <span class="pr-cell-avatar"><?= pr_icon('user', 'pr-icon pr-icon--sm') ?></span>

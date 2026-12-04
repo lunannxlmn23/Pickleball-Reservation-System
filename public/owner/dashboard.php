@@ -1238,8 +1238,8 @@ if ($view === 'courts' && $mode === 'add') {
                                                     <?php elseif ($booking['check_in'] !== null): ?>
                                                         <span class="pr-cell-sub">Checked in</span>
                                                     <?php endif; ?>
-                                                    <?php if ($booking['refund_required'] || !empty($booking['refund_status'])): ?>
-                                                        <span class="pr-cell-sub">Refund: <strong><?= ownerEscape($booking['refund_status'] ?? ($booking['refund_done_at'] === null ? 'Required' : 'Recorded')) ?></strong></span>
+                                                    <?php if ($booking['refund_status'] !== null): ?>
+                                                        <span class="pr-cell-sub">Refund: <strong><?= ownerEscape($booking['refund_status']) ?></strong></span>
                                                     <?php endif; ?>
                                                 </td>
                                                 <td style="text-align:right;">
@@ -1327,11 +1327,11 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <dt>Cancelled At</dt><dd class="pr-mono"><?= ownerEscape(ownerManilaTime($booking['cancelled_at'])) ?></dd>
                                                 <dt>Cancellation Reason</dt><dd><?= ownerEscape($booking['cancellation_reason']) ?></dd>
                                             <?php endif; ?>
-                                            <?php if ($booking['refund_required'] || !empty($booking['refund_status'])): ?>
+                                            <?php if ($booking['refund_status'] !== null): ?>
                                                 <dt>Refund Status</dt>
                                                 <dd>
-                                                    <strong><?= ownerEscape($booking['refund_status'] ?? ($booking['refund_done_at'] === null ? 'Required' : 'Recorded')) ?></strong>
-                                                    <?php if ($booking['refund_required'] && $booking['refund_done_at'] === null): ?>
+                                                    <strong><?= ownerEscape($booking['refund_status']) ?></strong>
+                                                    <?php if ($booking['refund_status'] === 'Required'): ?>
                                                         · <a href="?view=refunds_due&amp;facility=<?= $facilityId ?>" style="font-weight:600;text-decoration:underline;">Manage in Refunds Due</a>
                                                     <?php endif; ?>
                                                 </dd>
@@ -1878,7 +1878,9 @@ if ($view === 'courts' && $mode === 'add') {
         for (const form of document.querySelectorAll('[data-schedule-action], [data-owner-action]')) {
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();
+                if (form.getAttribute('aria-busy') === 'true') return;
                 if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
+                form.setAttribute('aria-busy', 'true');
                 const button = form.querySelector('button[type="submit"]');
                 const inline = form.querySelector('[data-form-feedback]');
                 if (button) button.disabled = true;
@@ -1891,11 +1893,14 @@ if ($view === 'courts' && $mode === 'add') {
                         headers: { Accept: 'application/json' }
                     });
                     const result = await response.json();
-                    if (!response.ok || !result.success) throw new Error(result.message || 'The Owner request could not be completed.');
+                    if (!response.ok || !result.success || typeof result.redirect !== 'string' || !result.redirect) {
+                        throw new Error(result.message || 'The Owner request could not be completed.');
+                    }
                     window.location.assign(result.redirect);
                 } catch (error) {
                     const msg = error instanceof SyntaxError ? 'The Owner request could not be completed.' : error.message;
                     showFormError(form, msg);
+                    form.removeAttribute('aria-busy');
                     if (button) button.disabled = false;
                 }
             });

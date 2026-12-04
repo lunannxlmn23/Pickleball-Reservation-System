@@ -164,14 +164,14 @@ PHP);
     }
     $markOne = ['action' => 'mark_one', 'notification_id' => '14', 'csrf_token' => 'fixture-token'];
     foreach (['admin', 'owner', 'player'] as $role) {
-        $marked = request('notification_read.php', ['role' => $role, 'method' => 'POST', 'post' => $markOne], 303);
+        $marked = request('notification_read.php', ['role' => $role, 'method' => 'POST', 'post' => $markOne, 'accept' => 'text/html'], 303);
         verify(count($marked['writes']) === ($role === 'admin' ? 2 : 1), 'Single mark succeeds and Admin marks are audited.');
     }
     $markAll = ['action' => 'mark_all', 'csrf_token' => 'fixture-token'];
-    $marked = request('notification_read.php', ['role' => 'player', 'method' => 'POST', 'post' => $markAll], 303);
+    $marked = request('notification_read.php', ['role' => 'player', 'method' => 'POST', 'post' => $markAll], 200);
     verify(count($marked['writes']) === 1 && $marked['writes'][0][1] === [1], 'Mark all is scoped to the account.');
     $foreignNote = request('notification_read.php', ['role' => 'player', 'method' => 'POST',
-        'post' => array_replace($markOne, ['notification_id' => '25'])], 303);
+        'post' => array_replace($markOne, ['notification_id' => '25'])], 200);
     verify(!$foreignNote['writes'], 'Changing another user’s notification ID must have no effect.');
     request('notification_read.php', ['method' => 'POST', 'post' => $markAll], 403);
     request('notification_read.php', ['role' => 'owner', 'method' => 'GET'], 405);
@@ -186,6 +186,15 @@ PHP);
         foreach ([null, 'owner', 'player'] as $role) {
             request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
         }
+    }
+    foreach (['pending' => 'approve_application', 'approved' => 'repair_application_assignment'] as $state => $action) {
+        $page = request('admin/dashboard.php', [
+            'role' => 'admin', 'query' => ['view' => 'applications', 'application' => '10'],
+            'admin_application' => $state,
+        ], 200);
+        verify(str_contains($page['body'], 'name="action" value="' . $action . '"')
+            && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>'),
+            'Application approval and repair need the verified barangay choices.');
     }
     $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');

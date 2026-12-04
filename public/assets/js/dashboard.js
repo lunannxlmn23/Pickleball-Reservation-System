@@ -54,6 +54,38 @@
         }
     });
 
+    document.querySelector('.pr-notification-panel')?.addEventListener('submit', async (event) => {
+        const form = event.target;
+        if (!form.matches('.pr-notif-form')) return;
+        event.preventDefault();
+        const panel = event.currentTarget;
+        if (panel.getAttribute('aria-busy') === 'true') return;
+        const buttons = panel.querySelectorAll('.pr-notif-form button');
+        const feedback = panel.querySelector('[data-notification-feedback]');
+        panel.setAttribute('aria-busy', 'true');
+        buttons.forEach(button => { button.disabled = true; });
+        feedback.hidden = true;
+        try {
+            const response = await fetch(form.getAttribute('action'), {
+                method: 'POST',
+                headers: { Accept: 'application/json' },
+                body: new FormData(form),
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                feedback.textContent = result.message || 'Notifications could not be updated.';
+            } else {
+                window.location.reload();
+                return;
+            }
+        } catch {
+            feedback.textContent = 'Notifications could not be updated. Reload the page and try again.';
+        }
+        panel.removeAttribute('aria-busy');
+        buttons.forEach(button => { button.disabled = false; });
+        feedback.hidden = false;
+    });
+
     // Shared per-input password visibility toggles
     document.querySelectorAll('[data-toggle-password]').forEach((button) => {
         button.addEventListener('click', () => {
