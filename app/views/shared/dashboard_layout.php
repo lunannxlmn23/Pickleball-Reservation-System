@@ -97,6 +97,74 @@ function dashboardLogout(bool $sidebar): void
     <?php
 }
 
+function playerNavigation(string $view, ?string $name, ?array $notifications, ?string $applicationLabel, string $baseHref): void
+{
+    $firstName = dashboardFirstName($name);
+    ?>
+    <header class="pr-dashboard-topbar pr-player-topbar">
+        <a class="pr-player-brand" href="<?= dashboardEscape($baseHref) ?>">
+            <?= pr_brand_mark('light') ?>
+            <strong>PickleReserve</strong>
+        </a>
+        <nav class="pr-player-tabs" aria-label="Player navigation">
+            <?php foreach (['book' => ['Available Courts', 'paddle'], 'reservations' => ['My Reservations', 'calendar'],
+                'dashboard' => ['Overview', 'grid']] as $key => [$label, $icon]): ?>
+                <a href="<?= dashboardEscape($baseHref . '?view=' . $key) ?>"<?= $view === $key ? ' aria-current="page"' : '' ?>>
+                    <?= pr_icon($icon, 'pr-icon pr-icon--sm') ?> <span><?= $label ?></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+        <div class="pr-dashboard-tools">
+            <details class="pr-tool-popover">
+                <summary class="pr-tool-btn" aria-label="Support">
+                    <?= pr_icon('help', 'pr-icon') ?><span class="pr-tool-label">Support</span>
+                </summary>
+                <div class="pr-popover-card">
+                    <strong>Need assistance?</strong>
+                    <p>For court availability or payment questions, contact the facility listed in your reservation details.</p>
+                </div>
+            </details>
+            <?php if ($notifications !== null) notificationBell($notifications); ?>
+            <span class="pr-topbar-divider" aria-hidden="true"></span>
+            <details class="pr-tool-popover pr-player-account">
+                <summary class="pr-tool-btn pr-player-account-trigger" aria-label="Account menu">
+                    <?php if ($firstName !== ''): ?>
+                        <span class="pr-player-account-name"><?= dashboardEscape($firstName) ?></span>
+                    <?php endif; ?>
+                    <span class="pr-dashboard-avatar" aria-hidden="true"><?= pr_icon('user', 'pr-icon') ?></span>
+                </summary>
+                <div class="pr-popover-card pr-player-account-panel">
+                    <div class="pr-player-account-head">
+                        <span class="pr-dashboard-avatar" aria-hidden="true"><?= pr_icon('user', 'pr-icon') ?></span>
+                        <div class="pr-player-account-meta">
+                            <strong><?= dashboardEscape($name ?? 'Player') ?></strong>
+                            <small>Player Account</small>
+                        </div>
+                    </div>
+                    <nav class="pr-player-account-nav" aria-label="Account">
+                        <?php foreach (['profile' => 'Profile', 'settings' => 'Settings'] as $key => $label): ?>
+                            <a href="<?= dashboardEscape($baseHref . '?view=' . $key) ?>"<?= $view === $key ? ' aria-current="page"' : '' ?>>
+                                <?= pr_icon($key === 'profile' ? 'user' : 'settings', 'pr-icon pr-icon--sm') ?>
+                                <span><?= $label ?></span>
+                            </a>
+                        <?php endforeach; ?>
+                        <?php if ($applicationLabel !== null): ?>
+                            <a href="../owner/application.php"<?= $view === 'application' ? ' aria-current="page"' : '' ?>>
+                                <?= pr_icon('briefcase', 'pr-icon pr-icon--sm') ?>
+                                <span><?= dashboardEscape($applicationLabel) ?></span>
+                            </a>
+                        <?php endif; ?>
+                    </nav>
+                    <div class="pr-player-account-foot">
+                        <?php dashboardLogout(false); ?>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </header>
+    <?php
+}
+
 function dashboardLayoutStart(
     string $role,
     string $view,
@@ -111,6 +179,16 @@ function dashboardLayoutStart(
 ): void {
     if (!$signedIn) {
         echo '<main class="pr-main">';
+        return;
+    }
+    if ($role === 'player') {
+        ?>
+        <div class="pr-dashboard-shell pr-dashboard-shell--player">
+            <a class="pr-skip-link" href="#dashboard">Skip to main content</a>
+            <div class="pr-shell-body">
+                <?php playerNavigation($view, $name, $notifications, $applicationLabel, $baseHref); ?>
+                <main class="admin-main" id="dashboard" tabindex="-1">
+        <?php
         return;
     }
 

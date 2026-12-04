@@ -128,6 +128,12 @@ final class RouteFixtureDatabase
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id')) {
             $this->assertScope($sql, $args, 0);
             $rows = [];
+        } elseif (str_contains($sql, 'AVG(v.rating)')) {
+            if ($args !== [1, 2, 3, 4, 5, 6] || !str_contains($sql, "r.reservation_status = 'Completed'")
+                || !str_contains($sql, "rr.decision = 'hidden'") || !str_contains($sql, 'FROM disputes d')) {
+                throw new LogicException('Court ratings must be limited to eligible reviews for listed courts.');
+            }
+            $rows = [['court_id' => 1, 'rating' => '4.5000', 'review_count' => 2]];
         } elseif (str_contains($sql, 'FROM reservation_reviews v JOIN reservations r')) {
             $this->assertScope($sql, $args, 0);
         } elseif (str_contains($sql, 'AS upcoming') && str_contains($sql, 'r.player_id=?')) {
@@ -148,6 +154,18 @@ final class RouteFixtureDatabase
             $rows = [['total' => 0]];
         } elseif (str_contains($sql, 'FROM users WHERE (fullname LIKE')) {
             $rows = [];
+        } elseif (!empty($fixture['preview_courts']) && str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.address, f.description')) {
+            if (isset($fixture['all_upcoming']) && $fixture['all_upcoming'] === str_contains($sql, 's.start_time < ?')) {
+                throw new LogicException('Unexpected discovery date range.');
+            }
+            foreach ([1, 1, 2, 3, 4, 5, 6] as $index => $courtId) {
+                $slotDay = $index === 1 ? '2099-01-02' : '2099-01-01';
+                if (isset($fixture['all_upcoming']) && !$fixture['all_upcoming'] && $slotDay !== '2099-01-01') continue;
+                $rows[] = ['court_id' => $courtId, 'court_name' => "Preview Court $courtId",
+                    'facility_name' => 'Preview Facility', 'barangay_name' => 'Rizal', 'address' => 'Sogod',
+                    'hourly_rate' => '150.00', 'schedule_id' => 100 + $index,
+                    'start_time' => "$slotDay 06:00:00", 'end_time' => "$slotDay 07:00:00"];
+            }
         } elseif (str_contains($sql, 'AS pending') && str_contains($sql, 'AS players')) {
             $rows = [array_fill_keys(['pending','live','players'], 0)];
         } elseif (str_starts_with($sql, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY')) {
@@ -171,6 +189,11 @@ final class RouteFixtureDatabase
             $rows = [['verified' => 2, 'amount' => '150.00', 'pending' => 1]];
         } elseif (str_contains($sql, 'AS active_reservations')) {
             $rows = [array_fill_keys(['reservations', 'active_reservations', 'users', 'active_courts', 'courts'], 0)];
+        } elseif (str_contains($sql, 'information_schema.COLUMNS') && !empty($fixture['court_ratings'])) {
+            foreach (['reservations' => 'dispute_window_snapshot', 'disputes' => 'dispute_id',
+                'reservation_reviews' => 'rating', 'review_reports' => 'decision'] as $table => $column) {
+                $rows[] = ['TABLE_NAME' => $table, 'COLUMN_NAME' => $column, 'COLUMN_TYPE' => 'fixture'];
+            }
         } elseif (str_contains($sql, 'information_schema.COLUMNS') && ($fixture['booking_ready'] ?? false)) {
             foreach (['reservations' => ['reservation_status', 'agreed_amount', 'hold_expires_at', 'hourly_rate_snapshot',
                 'deposit_percent_snapshot', 'deposit_amount_snapshot', 'cancellation_policy_snapshot', 'active_schedule_id'],

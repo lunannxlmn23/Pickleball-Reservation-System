@@ -148,11 +148,30 @@ function playerPasswordField(string $id, string $name, string $label, string $au
     <?php
 }
 
+function playerCourtTimes(array $court, array $slots, array $filters): void
+{
+    ?>
+    <ul class="pr-discovery-times">
+        <?php foreach ($slots as $slot): ?>
+            <?php $start = playerLocal($slot['start_time'])->format('g:i A');
+            $end = playerLocal($slot['end_time'])->format('g:i A'); ?>
+            <li><a class="pr-btn pr-btn--secondary pr-btn--sm"
+                href="<?= playerUrl('book', ['step' => 'review', 'court' => $court['court_id'], 'id' => $slot['schedule_id']] + $filters) ?>"
+                aria-label="<?= playerEscape('Reserve ' . $court['court_name'] . ' from ' . $start . ' to ' . $end) ?>">
+                <?= playerEscape($start . ' – ' . $end) ?>
+            </a></li>
+        <?php endforeach; ?>
+    </ul>
+    <?php
+}
+
 function renderPlayerDashboard(string $view, string $step, ?int $id, array $data): void
 {
 ?>
 <?php if ($view === 'dashboard'): ?>
-    <?php ['metrics' => $metrics, 'available' => $available, 'bookings' => $bookings] = $data; ?>
+    <?php ['metrics' => $metrics, 'available' => $available, 'bookings' => $bookings, 'today' => $today,
+        'courtPreview' => $courtPreview] = $data;
+    $todayFilter = ['date' => $today->format('Y-m-d')]; ?>
     <h1 class="pr-sr-only">Player Dashboard</h1>
     <section class="pr-metrics" aria-label="Booking activity">
         <article class="pr-metric-card">
@@ -197,6 +216,40 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         </article>
     </section>
 
+    <section class="pr-card" aria-labelledby="player-today-courts">
+        <div class="pr-card-head">
+            <div>
+                <h2 class="pr-card-title" id="player-today-courts">Available Courts Today</h2>
+                <p class="pr-small"><?= playerEscape($today->format('D, M j, Y')) ?></p>
+            </div>
+            <a class="pr-btn pr-btn--primary pr-btn--sm" href="<?= playerUrl('book') ?>">
+                View All Courts <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
+            </a>
+        </div>
+        <div class="pr-card-body">
+            <?php if (!$courtPreview): ?>
+                <p class="pr-muted">No courts have open slots left today. View all courts to check another date.</p>
+            <?php else: ?>
+                <div class="pr-court-list">
+                    <?php foreach ($courtPreview as ['court' => $court, 'slots' => $slots]): ?>
+                        <article class="pr-court-card pr-discovery-card" data-court-preview>
+                            <div class="pr-discovery-overview">
+                                <div>
+                                    <h3><?= playerEscape($court['court_name']) ?></h3>
+                                    <p class="pr-small"><?= playerEscape(implode(' · ', array_filter([
+                                        $court['facility_name'], $court['barangay_name'], $court['address'],
+                                    ]))) ?></p>
+                                </div>
+                                <span class="pr-discovery-price"><strong><?= playerMoney($court['hourly_rate']) ?></strong> / hour</span>
+                            </div>
+                            <?php playerCourtTimes($court, $slots, $todayFilter); ?>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+
     <section class="pr-card">
         <div class="pr-card-head">
             <h2 class="pr-card-title">Recent Reservations</h2>
@@ -227,6 +280,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
     $stepKeys = array_keys($steps);
     $currentIdx = array_search($step, $stepKeys, true);
     ?>
+    <?php if ($step !== 'courts'): ?>
     <ol class="pr-book-steps" aria-label="Booking progress">
         <?php foreach ($steps as $key => $label): ?>
             <?php $idx = array_search($key, $stepKeys, true); ?>
@@ -236,30 +290,31 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             </li>
         <?php endforeach; ?>
     </ol>
+    <?php endif; ?>
 
     <?php if ($step === 'courts'): ?>
         <?php
-        ['today' => $today, 'date' => $date, 'filters' => $filters, 'search' => $search, 'type' => $type,
-            'barangay' => $barangay, 'locations' => $locations, 'courts' => $courts] = $data;
+        ['date' => $date, 'filters' => $filters, 'search' => $search, 'type' => $type,
+            'barangay' => $barangay, 'locations' => $locations, 'courts' => $courts, 'ratings' => $ratings,
+            'allUpcoming' => $allUpcoming] = $data;
+        $courtSlotCounts = $data['courtSlotCounts'] ?? [];
+        $hasFilters = $search !== '' || $barangay !== null || $type !== '' || !$allUpcoming;
         ?>
-        <?php playerHeading('Available Courts', 'Find and reserve an available pickleball court for a one-hour session.', false, '', 'Real-time court availability updated'); ?>
+        <h1 class="pr-sr-only">Available Courts</h1>
 
-        <form class="pr-filter-bar" method="get">
+        <form class="pr-filter-bar pr-filter-bar--compact pr-discovery-filters" method="get" aria-label="Court filters">
             <input type="hidden" name="view" value="book">
-            <label class="pr-field">
-                <span>Date</span>
-                <input class="pr-input" type="date" name="date" min="<?= $today->format('Y-m-d') ?>" value="<?= playerEscape($filters['date']) ?>" required>
-            </label>
+            <?php if (!$allUpcoming): ?><input type="hidden" name="date" value="<?= playerEscape($filters['date']) ?>"><?php endif; ?>
             <label class="pr-field pr-field--grow">
-                <span>Search</span>
+                <span class="pr-sr-only">Search</span>
                 <span class="pr-input-icon-wrap">
                     <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
-                    <input class="pr-input" name="search" maxlength="100" placeholder="Search facility, barangay, or court…" value="<?= playerEscape($search) ?>">
+                    <input class="pr-input" name="search" maxlength="100" placeholder="Search court, facility, or barangay…" value="<?= playerEscape($search) ?>">
                 </span>
             </label>
             <label class="pr-field">
-                <span>Barangay</span>
-                <select class="pr-select" name="barangay">
+                <span class="pr-sr-only">Barangay</span>
+                <select class="pr-select" name="barangay" aria-label="Filter by barangay">
                     <option value="">All Barangays</option>
                     <?php foreach ($locations as $locationId => $locationName): ?>
                         <option value="<?= (int) $locationId ?>"<?= $barangay === (int) $locationId ? ' selected' : '' ?>><?= playerEscape($locationName) ?></option>
@@ -267,8 +322,8 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 </select>
             </label>
             <label class="pr-field">
-                <span>Facility Classification</span>
-                <select class="pr-select" name="type">
+                <span class="pr-sr-only">Facility Classification</span>
+                <select class="pr-select" name="type" aria-label="Filter by facility classification">
                     <option value="">All Facilities</option>
                     <?php foreach (['Public', 'Private'] as $option): ?>
                         <option value="<?= $option ?>"<?= $type === $option ? ' selected' : '' ?>><?= $option ?></option>
@@ -277,38 +332,75 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             </label>
             <button class="pr-btn pr-btn--primary" type="submit">
                 <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
-                <span>Check Availability</span>
+                <span>Find Courts</span>
             </button>
+            <?php if (!$allUpcoming): ?>
+                <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', array_diff_key($filters, ['date' => true])) ?>">Show All Dates</a>
+            <?php elseif ($hasFilters): ?>
+                <a class="pr-btn pr-btn--ghost" href="<?= playerUrl('book') ?>">Reset</a>
+            <?php endif; ?>
         </form>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <p class="pr-small" style="font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--pr-ink-secondary);">
-                <?= count($courts) ?> available <?= count($courts) === 1 ? 'court' : 'courts' ?> found
+        <div class="pr-discovery-results">
+            <p>
+                <strong><?= count($courts) ?></strong> available <?= count($courts) === 1 ? 'court' : 'courts' ?>
             </p>
-            <p class="pr-small">Showing active published facilities · <?= playerEscape($date->format('M j, Y')) ?></p>
+            <p class="pr-small"><?= $allUpcoming ? 'All upcoming dates' : playerEscape($date->format('D, M j, Y')) ?></p>
         </div>
 
         <?php if (!$courts): ?>
             <div class="pr-card">
                 <div class="pr-empty">
                     <div class="pr-empty-icon"><?= pr_icon('court', 'pr-icon pr-icon--lg') ?></div>
-                    <p>No available courts matched your filters for <?= playerEscape($date->format('M j, Y')) ?>. Try another date or clear the search filters.</p>
+                    <h3 class="pr-empty-title">No Available Courts Found</h3>
+                    <p>No available courts match these filters. Try clearing your filters or checking another date.</p>
                 </div>
             </div>
         <?php else: ?>
-            <div class="pr-court-list">
+            <div class="pr-court-list pr-discovery-grid">
                 <?php foreach ($courts as $row): ?>
-                    <article class="pr-court-card">
-                        <?php playerCourtMedia($row, true); ?>
-                        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:0 0 auto;">
-                            <?php if (isset($row['hourly_rate'])): ?>
-                                <span class="pr-small pr-mono"><strong><?= playerMoney($row['hourly_rate']) ?></strong> / hr</span>
-                            <?php endif; ?>
-                            <a class="pr-btn pr-btn--primary" href="<?= playerUrl('book', ['step' => 'time', 'court' => $row['court_id']] + $filters) ?>">
-                                <span>Select Court</span>
-                                <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
-                            </a>
+                    <?php
+                    $cId = (int) $row['court_id'];
+                    $rating = $ratings[$cId] ?? null;
+                    $slotStart = playerLocal($row['start_time']);
+                    $slotEnd = playerLocal($row['end_time']);
+                    $openCount = (int) ($courtSlotCounts[$cId] ?? 1);
+                    ?>
+                    <article class="pr-court-card pr-discovery-card">
+                        <div class="pr-discovery-overview">
+                            <?php playerCourtMedia($row, true); ?>
                         </div>
+                        <div class="pr-discovery-schedule">
+                            <span class="pr-discovery-schedule-time">
+                                <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
+                                <span>
+                                    <strong><?= playerEscape($slotStart->format('D, M j')) ?></strong> ·
+                                    <span class="pr-mono"><?= playerEscape($slotStart->format('g:i A') . ' – ' . $slotEnd->format('g:i A')) ?></span>
+                                </span>
+                            </span>
+                            <span class="pr-count-pill"><?= $openCount ?> <?= $openCount === 1 ? 'slot' : 'slots' ?></span>
+                        </div>
+                        <div class="pr-discovery-card-meta">
+                            <div class="pr-discovery-rating">
+                                <?= pr_icon($rating ? 'star-filled' : 'star', 'pr-icon pr-icon--sm') ?>
+                                <?php if ($rating): ?>
+                                    <span><strong><?= number_format((float) $rating['rating'], 1) ?></strong> / 5</span>
+                                    <span class="pr-small">· <?= (int) $rating['review_count'] ?> <?= (int) $rating['review_count'] === 1 ? 'review' : 'reviews' ?></span>
+                                <?php else: ?>
+                                    <span class="pr-small">No ratings yet</span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="pr-discovery-price">
+                                <strong><?= playerMoney($row['hourly_rate']) ?></strong><span> / hr</span>
+                            </div>
+                        </div>
+                        <a class="pr-btn pr-btn--primary pr-discovery-reserve"
+                           href="<?= playerUrl('book', ['step' => 'time', 'court' => $row['court_id'],
+                               'date' => $slotStart->format('Y-m-d')] + $filters) ?>"
+                           aria-label="<?= playerEscape('Reserve ' . $row['court_name']) ?>">
+                            <span>Reserve</span>
+                            <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
+                        </a>
                     </article>
                 <?php endforeach; ?>
             </div>
@@ -323,7 +415,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
 
         <div class="pr-court-card" style="margin-bottom:20px;">
             <?php playerCourtMedia($courtRow, true); ?>
-            <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', $filters) ?>">
+            <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', isset($filters['all_dates']) ? array_diff_key($filters, ['date' => true, 'all_dates' => true]) : $filters) ?>">
                 <?= pr_icon('arrow-left', 'pr-icon pr-icon--sm') ?>
                 <span>Change Court</span>
             </a>
@@ -469,7 +561,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     </div>
                 </div>
                 <div class="pr-step-actions">
-                    <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', $filters) ?>">Cancel</a>
+                    <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', isset($filters['all_dates']) ? array_diff_key($filters, ['date' => true, 'all_dates' => true]) : $filters) ?>">Cancel</a>
                     <?php if ($openSlots): ?>
                         <button class="pr-btn pr-btn--primary" type="submit">
                             <span>Continue to Reservation</span>
@@ -761,33 +853,36 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
     <?php endif; ?>
 
 <?php elseif ($view === 'reservations'): ?>
-    <?php playerHeading('My Reservations', 'View and track your pickleball court reservations, receipts, and decisions.', true); ?>
-
     <?php if ($id === null): ?>
         <?php ['page' => $page, 'total' => $total, 'pages' => $pages, 'bookings' => $bookings, 'search' => $search, 'status' => $status] = $data; ?>
-        <form class="pr-filter-bar" method="get">
+        <h1 class="pr-sr-only">My Reservations</h1>
+        <form class="pr-filter-bar pr-filter-bar--compact" style="margin-bottom:12px;" method="get">
             <input type="hidden" name="view" value="reservations">
+            <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= playerEscape($status) ?>"><?php endif; ?>
             <label class="pr-field pr-field--grow">
-                <span>Search by court name</span>
+                <span class="pr-sr-only">Search by court name</span>
                 <span class="pr-input-icon-wrap">
                     <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
                     <input class="pr-input" name="search" value="<?= playerEscape($search) ?>" maxlength="100" placeholder="Search by court name…">
                 </span>
             </label>
-            <label class="pr-field">
-                <span>Status</span>
-                <select class="pr-select" name="status">
-                    <option value="">All Statuses</option>
-                    <?php foreach (PLAYER_STATUSES as $option): ?>
-                        <option value="<?= $option ?>"<?= $status === $option ? ' selected' : '' ?>><?= $option ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
             <button class="pr-btn pr-btn--primary" type="submit">
                 <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
                 <span>Search</span>
             </button>
+            <?php if ($search !== '' || $status !== ''): ?>
+                <a class="pr-btn pr-btn--ghost" href="<?= playerUrl('reservations') ?>">Reset</a>
+            <?php endif; ?>
         </form>
+
+        <nav class="pr-pill-strip" aria-label="Quick reservation status filter">
+            <?php foreach (['' => 'All', 'Held' => 'Held', 'Pending' => 'Pending', 'Confirmed' => 'Confirmed', 'Completed' => 'Completed', 'Cancelled' => 'Cancelled'] as $stVal => $stLabel): ?>
+                <?php $pillParams = array_filter(['search' => $search, 'status' => $stVal], static fn ($v) => $v !== ''); ?>
+                <a class="pr-pill-tab<?= $status === $stVal ? ' is-active' : '' ?>" href="<?= playerUrl('reservations', $pillParams) ?>">
+                    <?= playerEscape($stLabel) ?>
+                </a>
+            <?php endforeach; ?>
+        </nav>
 
         <section class="pr-card">
             <div class="pr-card-head">
@@ -795,12 +890,10 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     <h2 class="pr-card-title">My Reservations</h2>
                     <span class="pr-count-pill"><?= (int) $total ?> Total</span>
                 </div>
-                <?php if ($search !== '' || $status !== ''): ?>
-                    <a class="pr-btn pr-btn--ghost pr-btn--sm" href="<?= playerUrl('reservations') ?>">
-                        <?= pr_icon('rotate-ccw', 'pr-icon pr-icon--sm') ?>
-                        <span>Reset Filters</span>
-                    </a>
-                <?php endif; ?>
+                <a class="pr-btn pr-btn--primary pr-btn--sm" href="<?= playerUrl('book') ?>">
+                    <?= pr_icon('plus', 'pr-icon pr-icon--sm') ?>
+                    <span>Book New Court</span>
+                </a>
             </div>
 
             <?php playerBookingTable($bookings); ?>
@@ -928,52 +1021,58 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
 
 <?php elseif ($view === 'profile'): ?>
     <?php $profile = $data['profile']; ?>
-    <?php playerHeading('My Profile', 'View and manage your personal information and account security.'); ?>
+    <?php playerHeading('My Profile', 'Manage your personal information and account password.'); ?>
 
-    <div class="pr-two-col">
-        <section class="pr-card pr-card-body">
-            <h2 style="font-size:17px;margin-bottom:18px;">Profile Information</h2>
-            <div class="pr-profile-banner">
-                <span class="pr-profile-circle"><?= pr_icon('user', 'pr-icon pr-icon--lg') ?></span>
+    <div class="pr-settings-grid">
+        <section class="pr-card" aria-labelledby="player-profile-heading">
+            <div class="pr-card-head">
                 <div>
-                    <strong style="display:block;font-size:15px;"><?= playerEscape($profile['fullname']) ?></strong>
-                    <span class="pr-small">Player Account · @<?= playerEscape($profile['username']) ?></span>
+                    <h2 id="player-profile-heading" class="pr-card-title"><?= pr_icon('user') ?><span>Profile Information</span></h2>
+                    <p class="pr-small" style="margin-top:2px;">Player Account · @<?= playerEscape($profile['username']) ?></p>
                 </div>
             </div>
-
-            <form method="post" action="account_action.php" class="pr-form-stack" data-player-action>
-                <?php playerField('profile'); ?>
-                <label class="pr-field">
-                    <span>Full Name</span>
-                    <input class="pr-input" name="fullname" maxlength="150" required value="<?= playerEscape($profile['fullname']) ?>">
-                </label>
-                <label class="pr-field">
-                    <span>Username</span>
-                    <input class="pr-input" name="username" minlength="3" maxlength="50" required value="<?= playerEscape($profile['username']) ?>">
-                </label>
-                <label class="pr-field">
-                    <span>Email Address</span>
-                    <input class="pr-input" type="email" name="email" maxlength="200" required value="<?= playerEscape($profile['email']) ?>">
-                </label>
-                <div class="pr-form-actions">
-                    <button class="pr-btn pr-btn--primary" type="submit">Save Changes</button>
-                </div>
-            </form>
+            <div class="pr-card-body">
+                <form method="post" action="account_action.php" class="pr-form-stack" data-player-action>
+                    <?php playerField('profile'); ?>
+                    <div class="pr-form-grid-2">
+                        <label class="pr-field">
+                            <span>Full Name</span>
+                            <input class="pr-input" name="fullname" maxlength="150" required value="<?= playerEscape($profile['fullname']) ?>">
+                        </label>
+                        <label class="pr-field">
+                            <span>Username</span>
+                            <input class="pr-input" name="username" minlength="3" maxlength="50" required value="<?= playerEscape($profile['username']) ?>">
+                        </label>
+                    </div>
+                    <label class="pr-field">
+                        <span>Email Address</span>
+                        <input class="pr-input" type="email" name="email" maxlength="200" required value="<?= playerEscape($profile['email']) ?>">
+                    </label>
+                    <div class="pr-form-actions">
+                        <button class="pr-btn pr-btn--primary" type="submit">Save Changes</button>
+                    </div>
+                </form>
+            </div>
         </section>
 
-        <section class="pr-card pr-card-body">
-            <h2 style="font-size:17px;margin-bottom:4px;">Change Password</h2>
-            <p class="pr-small" style="margin-bottom:20px;">Update your account password. Use at least 8 characters.</p>
-
-            <form method="post" action="account_action.php" class="pr-form-stack" data-player-action>
-                <?php playerField('password'); ?>
-                <?php playerPasswordField('current_password', 'current_password', 'Current Password', 'current-password'); ?>
-                <?php playerPasswordField('new_password', 'new_password', 'New Password', 'new-password'); ?>
-                <?php playerPasswordField('confirm_password', 'confirm_password', 'Confirm New Password', 'new-password'); ?>
-                <div class="pr-form-actions">
-                    <button class="pr-btn pr-btn--primary" type="submit">Update Password</button>
+        <section class="pr-card" aria-labelledby="player-password-heading">
+            <div class="pr-card-head">
+                <div>
+                    <h2 id="player-password-heading" class="pr-card-title"><?= pr_icon('lock') ?><span>Change Password</span></h2>
+                    <p class="pr-small" style="margin-top:2px;">Update your account password. Use at least 8 characters.</p>
                 </div>
-            </form>
+            </div>
+            <div class="pr-card-body">
+                <form method="post" action="account_action.php" class="pr-form-stack" data-player-action>
+                    <?php playerField('password'); ?>
+                    <?php playerPasswordField('current_password', 'current_password', 'Current Password', 'current-password'); ?>
+                    <?php playerPasswordField('new_password', 'new_password', 'New Password', 'new-password'); ?>
+                    <?php playerPasswordField('confirm_password', 'confirm_password', 'Confirm New Password', 'new-password'); ?>
+                    <div class="pr-form-actions">
+                        <button class="pr-btn pr-btn--primary" type="submit">Update Password</button>
+                    </div>
+                </form>
+            </div>
         </section>
     </div>
 

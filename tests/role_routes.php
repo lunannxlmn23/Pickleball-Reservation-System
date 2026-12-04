@@ -207,8 +207,33 @@ PHP);
         'role' => 'player', 'query' => ['view' => 'book', 'barangay' => '9'],
     ], 200);
     verify(str_contains($discovery['body'], '<option value="9" selected>Synthetic Barangay</option>')
-        && str_contains($discovery['body'], 'aria-current="step"'), 'Booking discovery renders its selected location and progress step.');
+        && str_contains($discovery['body'], 'href="dashboard.php?view=book" aria-current="page"'),
+        'Booking discovery renders its selected location and active tab.');
+    $playerHome = request('player/dashboard.php', ['role' => 'player'], 200)['body'];
+    verify(str_contains($playerHome, 'class="pr-player-tabs"') && !str_contains($playerHome, 'id="pr-sidebar"')
+        && str_contains($playerHome, 'href="dashboard.php?view=book" aria-current="page"')
+        && str_contains($playerHome, 'aria-label="Account menu"')
+        && str_contains($playerHome, 'action="../logout.php" method="post"'), 'The Player starts in discovery with tab navigation and POST sign out.');
     $settings = request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'settings']], 200);
+    $preview = request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'dashboard'], 'preview_courts' => true], 200)['body'];
+    verify(substr_count($preview, 'data-court-preview') === 5 && !str_contains($preview, 'Preview Court 6')
+        && str_contains($preview, 'step=review&amp;court=1&amp;id=101')
+        && preg_match('/href="dashboard\.php\?view=book"[^>]*>\s*View All Courts/', $preview),
+        'Overview shows five distinct courts, preserves multiple slots, and links to full discovery.');
+    $emptyPreview = request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'dashboard']], 200)['body'];
+    verify(str_contains($emptyPreview, 'No courts have open slots left today.') && !str_contains($emptyPreview, 'data-court-preview'),
+        'Overview shows a message when there are no open courts.');
+    $upcoming = request('player/dashboard.php', ['role' => 'player', 'preview_courts' => true, 'all_upcoming' => true,
+        'court_ratings' => true], 200)['body'];
+    verify(str_contains($upcoming, 'All upcoming dates') && substr_count($upcoming, 'pr-discovery-reserve') === 6
+        && str_contains($upcoming, 'step=time&amp;court=1&amp;date=2099-01-01') && !str_contains($upcoming, 'step=review'),
+        'Discovery lists each available court once and Reserve opens its calendar without preselecting a slot.');
+    verify(str_contains($upcoming, '<strong>4.5</strong> / 5') && str_contains($upcoming, '2 reviews')
+        && substr_count($upcoming, 'No ratings yet') === 5, 'Discovery shows eligible ratings and identifies unreviewed courts.');
+    $filtered = request('player/dashboard.php', ['role' => 'player', 'preview_courts' => true, 'all_upcoming' => false,
+        'query' => ['view' => 'book', 'date' => '2099-01-01']], 200)['body'];
+    verify(str_contains($filtered, 'Show All Dates') && str_contains($filtered, 'step=time&amp;court=1&amp;date=2099-01-01'),
+        'Date-filtered links keep the selected date for Reserve and offer a return to all dates.');
     verify(str_contains($settings['body'], 'Notification preferences are unavailable'), 'Settings renders its schema upgrade state.');
     $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');

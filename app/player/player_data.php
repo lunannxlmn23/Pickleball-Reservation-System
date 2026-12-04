@@ -69,7 +69,7 @@ function playerSchemaCapabilities(mysqli $db): array
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
             AND TABLE_NAME IN ('reservations', 'courts', 'court_schedules', 'platform_settings', 'disputes',
-                'facility_payment_instructions', 'player_notification_preferences', 'reservation_reviews')")->fetch_all(MYSQLI_ASSOC);
+                'facility_payment_instructions', 'player_notification_preferences', 'reservation_reviews', 'review_reports')")->fetch_all(MYSQLI_ASSOC);
     $columns = [];
     foreach ($rows as $row) {
         $columns[$row['TABLE_NAME']][$row['COLUMN_NAME']] = $row['COLUMN_TYPE'];
@@ -150,7 +150,8 @@ function playerCalendarCondition(array $schema): string
 }
 
 function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day, array $schema,
-    string $type = '', ?int $court = null, ?DateTimeImmutable $through = null, ?int $barangay = null): array
+    string $type = '', ?int $court = null, ?DateTimeImmutable $through = null, ?int $barangay = null,
+    bool $allUpcoming = false): array
 {
     $start = $day->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     $end = ($through ?? $day->modify('+1 day'))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
@@ -165,6 +166,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
         $activeReservations = "r.schedule_id = s.schedule_id
             AND r.reservation_status IN ('Pending', 'Approved', 'Confirmed', 'Checked In', 'Held') AND $holdExpiry";
     }
+    $dateRange = $allUpcoming ? 's.start_time >= ?' : 's.start_time >= ? AND s.start_time < ?';
     $sql = "SELECT f.facility_id, f.facility_name, f.address, f.description, f.facility_type, b.barangay_name,
             c.court_id, c.court_name, c.hourly_rate, $depositColumn AS deposit_percent,
             s.schedule_id, s.start_time, s.end_time
@@ -175,13 +177,13 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
         WHERE f.listing_status = 'Active'
             AND ($calendar)
             AND EXISTS (SELECT 1 FROM facility_owners a WHERE a.facility_id = f.facility_id AND a.assignment_status = 'Active')
-            AND s.start_time >= ? AND s.start_time < ?
+            AND $dateRange
             AND s.start_time > UTC_TIMESTAMP()
             AND s.end_time = TIMESTAMPADD(HOUR,1,s.start_time)
             AND NOT EXISTS (
                 SELECT 1 FROM reservations r WHERE $activeReservations
             )";
-    $values = [$start, $end];
+    $values = $allUpcoming ? [$start] : [$start, $end];
     if ($search !== '') {
         $sql .= " AND (f.facility_name LIKE ? ESCAPE '!' OR f.address LIKE ? ESCAPE '!' OR b.barangay_name LIKE ? ESCAPE '!' OR c.court_name LIKE ? ESCAPE '!')";
         $term = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
@@ -199,7 +201,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
         $sql .= ' AND c.court_id = ?';
         $values[] = $court;
     }
-    $sql .= ' ORDER BY s.start_time, f.facility_name, c.court_name' . ($court === null && $through === null ? '' : ' LIMIT 900');
+    $sql .= ' ORDER BY s.start_time, f.facility_name, c.court_name' . ($through !== null ? ' LIMIT 900' : '');
     return $db->execute_query($sql, $values)->fetch_all(MYSQLI_ASSOC);
 }
 

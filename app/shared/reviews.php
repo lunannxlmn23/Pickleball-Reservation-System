@@ -38,6 +38,22 @@ function submitReservationReview(mysqli $db, int $player, int $reservation, int 
         [$reservation, $rating, $body]);
 }
 
+function playerCourtRatings(mysqli $db, array $courtIds): array
+{
+    if (!$courtIds) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($courtIds), '?'));
+    $rows = $db->execute_query("SELECT s.court_id, AVG(v.rating) AS rating, COUNT(*) AS review_count
+        FROM reservation_reviews v JOIN reservations r ON r.reservation_id = v.reservation_id
+        JOIN court_schedules s ON s.schedule_id = r.schedule_id
+        WHERE s.court_id IN ($placeholders) AND r.reservation_status = 'Completed'
+            AND NOT EXISTS (SELECT 1 FROM review_reports rr WHERE rr.review_id = v.review_id AND rr.decision = 'hidden')
+            AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.reservation_id = r.reservation_id)
+        GROUP BY s.court_id", $courtIds)->fetch_all(MYSQLI_ASSOC);
+    return array_column($rows, null, 'court_id');
+}
+
 function ownerReviewRows(mysqli $db, int $owner, int $facility, int $page = 1, string $search = '', ?int $rating = null): array
 {
     $from = "FROM reservation_reviews v JOIN reservations r ON r.reservation_id=v.reservation_id

@@ -3487,3 +3487,349 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
         scroll-behavior: auto !important;
     }
 }
+.pr-dashboard-shell--player .pr-shell-body {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
+}
+
+.pr-player-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    color: var(--pr-forest);
+    font-family: var(--pr-font-display);
+    font-size: 17px;
+    text-decoration: none;
+}
+
+.pr-dashboard-topbar.pr-player-topbar {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    padding-inline: max(18px, calc((100% - 1180px) / 2));
+}
+
+.pr-player-topbar .pr-dashboard-tools {
+    justify-self: end;
+}
+
+.pr-player-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--pr-border);
+    border-radius: 12px;
+    background: var(--pr-surface-subtle);
+}
+
+.pr-player-tabs a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 8px;
+    color: var(--pr-ink-secondary);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.pr-player-tabs a:hover,
+.pr-player-tabs a[aria-current="page"] {
+    color: var(--pr-forest);
+    background: var(--pr-surface);
+}
+
+.pr-player-tabs a[aria-current="page"] {
+    box-shadow: var(--pr-shadow-xs);
+    color: #fff;
+    background: var(--pr-forest);
+}
+
+.pr-player-account-trigger {
+    gap: 8px;
+    padding: 0 6px 0 10px;
+}
+
+.pr-player-account-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--pr-ink);
+}
+
+.pr-player-account-panel {
+    width: min(256px, 84vw);
+    padding: 12px;
+}
+
+.pr-player-account-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px 12px;
+    border-bottom: 1px solid var(--pr-border);
+    margin-bottom: 6px;
+}
+
+.pr-player-account-meta {
+    min-width: 0;
+}
+
+.pr-player-account-meta strong {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--pr-ink);
+    margin-bottom: 1px;
+    overflow-wrap: anywhere;
+}
+
+.pr-player-account-meta small {
+    display: block;
+    font-size: 11.5px;
+    color: var(--pr-muted);
+}
+
+.pr-player-account-nav {
+    display: grid;
+    gap: 2px;
+}
+
+.pr-player-account-foot {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--pr-border);
+}
+
+.pr-player-account-panel a,
+.pr-player-account-panel .pr-header-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--pr-radius-md);
+    background: transparent;
+    color: var(--pr-ink);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pr-player-account-panel a:hover,
+.pr-player-account-panel a[aria-current="page"] {
+    background: var(--pr-surface-subtle);
+    color: var(--pr-forest);
+}
+
+.pr-player-account-panel .pr-header-btn:hover {
+    background: var(--pr-danger-bg);
+    color: var(--pr-danger-text);
+}
+
+.pr-court-card.pr-discovery-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.pr-discovery-card .pr-court-copy {
+    overflow-wrap: anywhere;
+}
+
+.pr-discovery-overview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.pr-discovery-price {
+    color: var(--pr-muted);
+    white-space: nowrap;
+}
+
+.pr-discovery-price strong {
+    color: var(--pr-forest);
+    font-size: 21px;
+}
+
+.pr-discovery-results {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 14px;
+    margin-bottom: 12px;
+}
+
+.pr-discovery-results p {
+    margin: 0;
+}
+
+.pr-discovery-filters {
+    margin-bottom: 14px;
+}
+
+.pr-discovery-times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pr-discovery-times a {
+    min-height: 44px;
+}
+
+@media (max-width: 900px) {
+    .pr-dashboard-topbar.pr-player-topbar {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+    }
+
+    .pr-player-topbar .pr-dashboard-tools {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .pr-player-tabs {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .pr-player-tabs a {
+        justify-content: center;
+        text-align: center;
+    }
+}
+
+@media (max-width: 767px) {
+    .pr-player-account-name {
+        display: none;
+    }
+
+    .pr-dashboard-shell--player .pr-tool-popover {
+        position: static;
+    }
+
+    .pr-dashboard-shell--player .pr-popover-card {
+        top: calc(100% + 4px);
+        right: 12px;
+    }
+
+    .pr-player-tabs {
+        gap: 2px;
+        padding-inline: 3px;
+    }
+
+    .pr-player-tabs a {
+        gap: 4px;
+        padding-inline: 4px;
+        font-size: 13px;
+    }
+
+    .pr-discovery-overview .pr-court-main {
+        flex-basis: 100%;
+    }
+}
+
+@media (max-width: 400px) {
+    .pr-player-tabs a svg {
+        display: none;
+    }
+}
+
+.pr-discovery-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    align-items: stretch;
+    gap: 16px;
+}
+
+.pr-discovery-grid .pr-discovery-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+}
+
+.pr-discovery-grid .pr-discovery-overview,
+.pr-discovery-grid .pr-court-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+
+.pr-discovery-grid .pr-court-thumb {
+    width: 100%;
+    aspect-ratio: 2.5 / 1;
+}
+
+.pr-discovery-grid .pr-court-thumb img {
+    height: 100%;
+}
+
+.pr-discovery-schedule {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 9px 11px;
+    border-radius: var(--pr-radius-md);
+    background: #F4F8F6;
+    border: 1px solid #DCEAE2;
+    font-size: 12.5px;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-discovery-schedule-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.pr-discovery-schedule-time .pr-icon {
+    color: var(--pr-forest);
+    flex: 0 0 auto;
+}
+
+.pr-discovery-grid .pr-discovery-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--pr-border);
+}
+
+.pr-discovery-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.pr-discovery-rating svg {
+    color: #D49B00;
+}
+
+.pr-discovery-reserve {
+    width: 100%;
+    min-height: 44px;
+    justify-content: space-between;
+}

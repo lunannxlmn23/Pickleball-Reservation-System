@@ -33,7 +33,7 @@ function playerField(string $action, ?int $id = null, string $idName = 'reservat
     <?php
 }
 
-$view = dashboardView('player', $_GET['view'] ?? null);
+$view = dashboardView('player', $_GET['view'] ?? 'book');
 $step = is_string($_GET['step'] ?? null) ? $_GET['step'] : 'courts';
 $today = new DateTimeImmutable('today',new DateTimeZone('Asia/Manila'));
 $signedIn = false;
@@ -73,9 +73,16 @@ try {
             COALESCE(SUM(s.start_time>UTC_TIMESTAMP() AND (r.reservation_status IN ('Pending','Approved','Confirmed','Checked In')
              $liveHold)),0) AS upcoming
             FROM reservations r JOIN court_schedules s ON s.schedule_id=r.schedule_id WHERE r.player_id=?",[$player])->fetch_assoc();
-        $available = count(array_unique(array_column(playerAvailableSlots($db,'',$today,$schema),'court_id')));
+        $todayCourts = [];
+        foreach (playerAvailableSlots($db, '', $today, $schema) as $slot) {
+            $courtId = (int) $slot['court_id'];
+            $todayCourts[$courtId]['court'] ??= $slot;
+            $todayCourts[$courtId]['slots'][] = $slot;
+        }
+        $available = count($todayCourts);
+        $courtPreview = array_slice($todayCourts, 0, 5);
         $bookings = playerReservations($db,$player,$schema,limit:5);
-        $dashboardData = compact('metrics', 'available', 'bookings');
+        $dashboardData = compact('metrics', 'available', 'bookings', 'today', 'courtPreview');
     } elseif ($view === 'reservations') {
         $page = filter_var($_GET['page'] ?? 1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>1000000]]) ?: 1;
         $total = (int) $db->execute_query("SELECT COUNT(*) FROM reservations r JOIN court_schedules s ON s.schedule_id=r.schedule_id
@@ -93,9 +100,12 @@ try {
         $dashboardData = compact('settingsReady', 'preferences');
     }
     if ($view === 'book' && in_array($step,['courts','time','review'],true)) {
-        $date = playerManilaDate($_GET['date'] ?? $today->format('Y-m-d'));
+        $dateInput = $_GET['date'] ?? '';
+        $allUpcoming = $step === 'courts' ? $dateInput === '' : ($_GET['all_dates'] ?? null) === '1';
+        $date = $dateInput === '' ? $today : playerManilaDate($dateInput);
         $court = filter_var($_GET['court'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) ?: null;
         $filters = ['date'=>$date->format('Y-m-d'),'search'=>$search,'type'=>$type];
+        if ($allUpcoming) $filters['all_dates'] = '1';
         $barangay = null;
         if (isset($_GET['barangay']) && $_GET['barangay'] !== '') {
             $barangay = filter_var($_GET['barangay'], FILTER_VALIDATE_INT,
@@ -108,9 +118,18 @@ try {
             if ($barangay !== null && !isset($locations[$barangay])) {
                 throw new PlayerError('Select a valid barangay.', 400);
             }
-            $slots = playerAvailableSlots($db,$search,$date,$schema,$type,barangay:$barangay);
-            $courts = array_column($slots,null,'court_id');
-            $dashboardData = compact('today', 'date', 'filters', 'search', 'type', 'barangay', 'locations', 'courts');
+            $slots = playerAvailableSlots($db,$search,$date,$schema,$type,barangay:$barangay,allUpcoming:$allUpcoming);
+            $courts = [];
+            $courtSlotCounts = [];
+            foreach ($slots as $slot) {
+                $cId = (int) $slot['court_id'];
+                $courts[$cId] ??= $slot;
+                $courtSlotCounts[$cId] = ($courtSlotCounts[$cId] ?? 0) + 1;
+            }
+            $ratings = playerHasColumn($schema, 'reservation_reviews', 'rating')
+                && playerHasColumn($schema, 'review_reports', 'decision') && playerDisputesAvailable($schema)
+                ? playerCourtRatings($db, array_keys($courts)) : [];
+            $dashboardData = compact('date', 'filters', 'search', 'type', 'barangay', 'locations', 'courts', 'courtSlotCounts', 'ratings', 'allUpcoming');
         } else {
             if ($court === null) throw new PlayerError('Select an available court.',404);
             $month = $date->modify('first day of this month');
