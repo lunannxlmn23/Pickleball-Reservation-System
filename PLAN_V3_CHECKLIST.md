@@ -44,6 +44,21 @@ Scope comes from the 13 sections of the v3 plan. The original database remains o
 
 ## Owner completion review
 
+| Plan section | Final Owner refinement | Status |
+| --- | --- | --- |
+| 6.1, 6.2, 8 | Admin approval followed by Owner location and first court | Implemented and verified on disposable MySQL and Chrome. The actual approved Owner’s form rendered read-only with all nine options. Real first-court submission remains manual. |
+| 6.2, 6.4, 11 | Single header actions, empty states and schedule prerequisites | Implemented and verified at all four requested viewport widths. |
+
+| Plan section | Owner reference follow-up | Status |
+| --- | --- | --- |
+| 6.1, 6.2, 8 | First facility and court after documented approval | Implemented using the existing facility, assignment and audit tables. Existing assignment history requires the audited correction flow. |
+| 6.2, 6.4, 7 | Court availability and date-specific schedule controls | Implemented using Owner authorization, existing conflict handling, and fixed one-hour slots. |
+
+| Plan section | Requirement | Current status |
+| --- | --- | --- |
+| 6.1, 6.2, 8 | Database-backed verified barangay at approval and repair | Implemented. Original rollout is blocked on authorization, a restore-verified backup and classification verification for application #1. |
+| 6.3, 8, 11 | Exact barangay filter in Player Book Court | Implemented. The filter uses the same database records as Admin and preserves the existing publication and availability rules. |
+
 | Plan section | Requirement | Result |
 | --- | --- | --- |
 | 4, 6.1, 6.2, 8, 10 | Approval, Owner promotion, facility and active assignment | Implemented. The disposable suite verified approval after resubmission, duplicate rejection, unpublished operations and documented legacy repair. Repair of the existing original record remains unapplied. |

@@ -57,7 +57,7 @@ function playerCourtMedia(array $court, bool $showBadge = true): void
             </div>
             <p class="pr-court-loc">
                 <?= pr_icon('map-pin', 'pr-icon pr-icon--sm') ?>
-                <span><?= playerEscape($court['facility_name']) ?><?php if (!empty($court['address'])): ?> · <?= playerEscape($court['address']) ?><?php endif; ?></span>
+                <span><?= playerEscape($court['facility_name']) ?><?php if (!empty($court['barangay_name'])): ?> · <?= playerEscape($court['barangay_name']) ?><?php endif; ?><?php if (!empty($court['address'])): ?> · <?= playerEscape($court['address']) ?><?php endif; ?></span>
             </p>
             <?php if (!empty($court['description'])): ?>
                 <p class="pr-small"><?= playerEscape($court['description']) ?></p>
@@ -244,11 +244,20 @@ function playerPasswordField(string $id, string $name, string $label, string $au
                 <input class="pr-input" type="date" name="date" min="<?= $today->format('Y-m-d') ?>" value="<?= playerEscape($filters['date']) ?>" required>
             </label>
             <label class="pr-field pr-field--grow">
-                <span>Location or Court</span>
+                <span>Search</span>
                 <span class="pr-input-icon-wrap">
                     <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
                     <input class="pr-input" name="search" maxlength="100" placeholder="Search facility, barangay, or court…" value="<?= playerEscape($search) ?>">
                 </span>
+            </label>
+            <label class="pr-field">
+                <span>Barangay</span>
+                <select class="pr-select" name="barangay">
+                    <option value="">All Barangays</option>
+                    <?php foreach ($locations as $locationId => $locationName): ?>
+                        <option value="<?= (int) $locationId ?>"<?= $barangay === (int) $locationId ? ' selected' : '' ?>><?= playerEscape($locationName) ?></option>
+                    <?php endforeach; ?>
+                </select>
             </label>
             <label class="pr-field">
                 <span>Facility Classification</span>

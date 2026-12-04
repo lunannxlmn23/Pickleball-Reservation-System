@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../shared/auth.php';
+require_once __DIR__ . '/../shared/barangays.php';
 denyDirectAccess(__FILE__);
 
 final class PlayerError extends RuntimeException {}
@@ -149,7 +150,7 @@ function playerCalendarCondition(array $schema): string
 }
 
 function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day, array $schema,
-    string $type = '', ?int $court = null, ?DateTimeImmutable $through = null): array
+    string $type = '', ?int $court = null, ?DateTimeImmutable $through = null, ?int $barangay = null): array
 {
     $start = $day->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     $end = ($through ?? $day->modify('+1 day'))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
@@ -189,6 +190,10 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
     if ($type !== '') {
         $sql .= ' AND f.facility_type = ?';
         $values[] = $type;
+    }
+    if ($barangay !== null) {
+        $sql .= ' AND f.barangay_id = ?';
+        $values[] = $barangay;
     }
     if ($court !== null) {
         $sql .= ' AND c.court_id = ?';

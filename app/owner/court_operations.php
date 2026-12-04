@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . '/reservation_operations.php';
+require_once __DIR__ . '/application_fields.php';
+require_once __DIR__ . '/../shared/barangays.php';
 denyDirectAccess(__FILE__);
 
 function ownerLockFacility(mysqli $db, int $ownerId, int $facilityId): array
@@ -67,11 +69,61 @@ function ownerText(string $field, int $length): string
     return $value;
 }
 
+function ownerFirstFacilityApplication(mysqli $db, int $ownerId, bool $lock = false): ?array
+{
+    $assignmentLock = $lock ? ' FOR UPDATE' : '';
+    if (ownerRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1' . $assignmentLock, [$ownerId])) {
+        return null;
+    }
+    return ownerRows($db, "SELECT a.application_id, a.business_name FROM owner_applications a
+        WHERE a.user_id = ? AND a.application_status = 'approved' AND " . completeOwnerApplicationCondition() .
+        " AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.target_type = 'owner_application'
+            AND l.target_id = a.application_id AND l.action_name = 'provision_application_facility')" .
+        ($lock ? ' FOR UPDATE OF a' : ''), [$ownerId])[0] ?? null;
+}
+
+function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
+{
+    // The approval and repair paths also lock the applicant before the application.
+    ownerAccount($db, $ownerId, true);
+    $application = ownerFirstFacilityApplication($db, $ownerId, true);
+    if ($application === null) {
+        throw new OwnerError('First facility setup requires an approved application and no previous assignment.', 409);
+    }
+    $address = ownerText('address', 500);
+    $type = postString('facility_type');
+    $barangay = ownerInteger($_POST['barangay_id'] ?? null);
+    if ($barangay === null || !in_array($type, ['Public', 'Private'], true)
+        || !ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
+        throw new OwnerError('Select a valid barangay and the actual facility classification.', 400);
+    }
+    $name = $application['business_name'];
+    if (ownerRows($db, 'SELECT facility_id FROM facilities WHERE barangay_id = ?
+        AND facility_name = ? AND address = ? LIMIT 1 FOR UPDATE', [$barangay, $name, $address])) {
+        throw new OwnerError('This facility is already listed. Ask an Admin to verify the assignment.', 409);
+    }
+    $db->execute_query("INSERT INTO facilities (barangay_id, facility_name, address, facility_type, listing_status)
+        VALUES (?, ?, ?, ?, 'Pending Approval')", [$barangay, $name, $address, $type]);
+    $facility = (int) $db->insert_id;
+    $db->execute_query("INSERT INTO facility_owners (facility_id, owner_id, assignment_status) VALUES (?, ?, 'Active')",
+        [$facility, $ownerId]);
+    ownerAudit($db, $ownerId, 'provision_application_facility', 'owner_application', (int) $application['application_id'],
+        ['facility_id' => $facility, 'owner_id' => $ownerId, 'source' => 'owner_first_court']);
+    $result = ownerSaveCourt($db, $ownerId, 'create_court', $facility);
+    $result['message'] = 'Facility and first court saved. Your facility is unpublished.';
+    return $result;
+}
+
 function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): array
 {
-    $name = ownerText('court_name', 100);
-    $rate = postString('hourly_rate');
-    if (!preg_match('/\A[0-9]{1,8}(?:\.[0-9]{1,2})?\z/', $rate)) {
+    $statusOnly = $action === 'set_court_status';
+    $court = $action === 'create_court' ? null : ownerLockCourt($db, $ownerId, $id);
+    if ($statusOnly && !in_array($court['listing_status'], ['Active', 'Pending Approval'], true)) {
+        throw new OwnerError('An Admin must reinstate this facility before availability can change.', 409);
+    }
+    $name = $statusOnly ? null : ownerText('court_name', 100);
+    $rate = $statusOnly ? null : postString('hourly_rate');
+    if (!$statusOnly && !preg_match('/\A[0-9]{1,8}(?:\.[0-9]{1,2})?\z/', $rate)) {
         throw new OwnerError('Enter a nonnegative hourly rate with up to two decimal places.', 400);
     }
     if ($action === 'create_court') {
@@ -87,7 +139,6 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
             ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit, 'status'=>$status]);
         return ['facility' => $id, 'message' => 'Court created.'];
     }
-    $court = ownerLockCourt($db, $ownerId, $id);
     $changeDeposit = array_key_exists('deposit_percent', $_POST);
     $deposit = $changeDeposit ? ownerPostedDeposit($db) : null;
     $status = postString('court_status');
@@ -123,8 +174,12 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
             }
         }
     }
-    $db->execute_query('UPDATE courts SET court_name = ?, hourly_rate = ?, court_status = ? WHERE court_id = ?',
-        [$name, $rate, $status, $id]);
+    if ($statusOnly) {
+        $db->execute_query('UPDATE courts SET court_status = ? WHERE court_id = ?', [$status, $id]);
+    } else {
+        $db->execute_query('UPDATE courts SET court_name = ?, hourly_rate = ?, court_status = ? WHERE court_id = ?',
+            [$name, $rate, $status, $id]);
+    }
     if ($changeDeposit) {
         $db->execute_query('UPDATE courts SET deposit_percent = ? WHERE court_id = ?', [$deposit, $id]);
     }

@@ -73,8 +73,12 @@ final class RouteFixtureDatabase
             }
         } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.facility_type')) {
             $this->assertScope($sql, $args, 0);
-            $rows = [['facility_id' => 11, 'facility_name' => 'Owner A Facility', 'facility_type' => 'Public',
+            $rows = !empty($fixture['unassigned']) ? [] : [['facility_id' => 11, 'facility_name' => 'Owner A Facility', 'facility_type' => 'Public',
                 'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
+        } elseif (str_starts_with($sql, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1')) {
+            $rows = !empty($fixture['unassigned']) ? [] : [['facility_owner_id' => 1]];
+        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name FROM owner_applications a')) {
+            $rows = !empty($fixture['setup_application']) ? [['application_id' => 1, 'business_name' => 'Synthetic Approved Facility']] : [];
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00', 'deposit_percent' => null]];
@@ -147,7 +151,7 @@ final class RouteFixtureDatabase
         } elseif (str_contains($sql, 'AS pending') && str_contains($sql, 'AS players')) {
             $rows = [array_fill_keys(['pending','live','players'], 0)];
         } elseif (str_starts_with($sql, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY')) {
-            $rows = [['barangay_id' => 9, 'barangay_name' => 'Synthetic Barangay']];
+            $rows = empty($fixture['missing_barangays']) ? [['barangay_id' => 9, 'barangay_name' => 'Synthetic Barangay']] : [];
         } elseif (!empty($fixture['admin_application']) && str_contains($sql, 'FROM owner_applications a JOIN users u')) {
             $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
                 'application_id' => 10, 'application_status' => $fixture['admin_application'], 'application_date' => '2026-01-01',

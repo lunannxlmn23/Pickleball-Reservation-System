@@ -132,7 +132,7 @@ function ownerPage(mysqli $db, string $from, string $select, string $order, arra
 }
 
 function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
-    ?int $courtId = null, ?DateTimeImmutable $date = null, string $search = ''): array
+    ?int $courtId = null, ?DateTimeImmutable $date = null, string $search = '', int $size = 20): array
 {
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
@@ -151,10 +151,10 @@ function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
         array_push($params, ownerUtc($date), ownerUtc($date->modify('+1 day')));
     }
     return ownerPage($db, $from,
-        'c.court_name, c.court_status, s.schedule_id, s.start_time, s.end_time, s.schedule_status, s.block_reason, s.calendar_closed,
+        'c.court_id, c.court_name, c.court_status, s.schedule_id, s.start_time, s.end_time, s.schedule_status, s.block_reason, s.calendar_closed,
         EXISTS (SELECT 1 FROM reservations r WHERE r.active_schedule_id = s.schedule_id) AS held,
         EXISTS (SELECT 1 FROM reservations r WHERE r.schedule_id = s.schedule_id) AS has_reservations',
-        's.start_time DESC, s.schedule_id DESC', $params, $page);
+        's.start_time DESC, s.schedule_id DESC', $params, $page, $size);
 }
 
 function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page, ?string $status = null,

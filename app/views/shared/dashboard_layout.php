@@ -105,7 +105,9 @@ function dashboardLayoutStart(
     ?string $name = null,
     ?array $notifications = null,
     ?string $applicationLabel = null,
-    string $baseHref = 'dashboard.php'
+    string $baseHref = 'dashboard.php',
+    ?string $topbarTitle = null,
+    ?string $topbarSub = null
 ): void {
     if (!$signedIn) {
         echo '<main class="pr-main">';
@@ -156,7 +158,16 @@ function dashboardLayoutStart(
                     <button type="button" class="pr-drawer-toggle" aria-expanded="false" aria-controls="pr-sidebar" aria-label="Open navigation menu">
                         <?= pr_icon('menu', 'pr-icon pr-icon--lg') ?>
                     </button>
-                    <strong class="pr-welcome"><?= $firstName !== '' ? 'Welcome, ' . dashboardEscape($firstName) : 'Welcome' ?></strong>
+                    <?php if ($topbarTitle !== null): ?>
+                        <div class="pr-topbar-heading">
+                            <h1 class="pr-topbar-title"><?= dashboardEscape($topbarTitle) ?></h1>
+                            <?php if ($topbarSub !== null && $topbarSub !== ''): ?>
+                                <p class="pr-topbar-sub"><?= dashboardEscape($topbarSub) ?></p>
+                            <?php endif; ?>
+                        </div>
+                    <?php else: ?>
+                        <strong class="pr-welcome"><?= $firstName !== '' ? 'Welcome, ' . dashboardEscape($firstName) : 'Welcome' ?></strong>
+                    <?php endif; ?>
                 </div>
 
                 <div class="pr-dashboard-tools">

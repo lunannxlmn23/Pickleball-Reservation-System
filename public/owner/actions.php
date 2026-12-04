@@ -74,8 +74,10 @@ runAuthPost(static function (): void {
             'reject_reservation', 'cancel_reservation' => ['reservation_id', 'reason'],
             'check_in', 'mark_completed', 'mark_no_show' => ['reservation_id'],
             'record_refund' => ['reservation_id', 'refund_reference'],
+            'create_first_court' => ['barangay_id', 'address', 'facility_type', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
             'create_court' => ['facility_id', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
             'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason', 'deposit_percent'],
+            'set_court_status' => ['court_id', 'court_status'],
             'save_weekly_hours' => ['court_id', 'weekly'],
             'save_date_hours' => ['court_id', 'local_date', 'opens', 'closes'],
             'remove_date_hours' => ['court_id', 'local_date'],
@@ -85,11 +87,11 @@ runAuthPost(static function (): void {
             'publish_listing' => ['facility_id'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
-        if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields])) {
+        if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields]) || $_FILES) {
             throw new OwnerError('Unexpected schedule request fields.', 400);
         }
         $id = ownerInteger($_POST[$fields[0]] ?? null);
-        if ($id === null) {
+        if ($id === null && $action !== 'create_first_court') {
             throw new OwnerError('Select a valid court or schedule.', 400);
         }
         $start = $action === 'create_schedule' ? ownerManilaDate(postString('start'), 'Y-m-d\TH:i') : null;
@@ -112,7 +114,8 @@ runAuthPost(static function (): void {
         $db->begin_transaction();
         try {
             $context = match ($action) {
-                'create_court', 'edit_court' => ownerSaveCourt($db, $ownerId, $action, $id),
+                'create_first_court' => ownerCreateFirstCourt($db, $ownerId),
+                'create_court', 'edit_court', 'set_court_status' => ownerSaveCourt($db, $ownerId, $action, $id),
                 'save_weekly_hours', 'save_date_hours', 'remove_date_hours' => ownerSaveCalendar($db, $ownerId, $action, $id),
                 'save_no_show_grace' => ownerSaveGrace($db, $ownerId, $id),
                 'save_payment_instructions' => ownerSavePaymentInstructions($db, $ownerId, $id),
@@ -137,7 +140,7 @@ runAuthPost(static function (): void {
         unset($context['message']);
         $context['view'] = match ($action) {
             'record_refund' => 'refunds_due',
-            'create_court', 'edit_court' => 'courts',
+            'create_first_court', 'create_court', 'edit_court', 'set_court_status' => 'courts',
             'save_no_show_grace', 'save_payment_instructions', 'save_facility_profile' => 'settings',
             'publish_listing' => 'settings',
             default => in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules',

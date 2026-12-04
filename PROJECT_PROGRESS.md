@@ -6,9 +6,25 @@
 
 **Current Branch:** `codex/schema-reconcile`
 
-**Baseline HEAD:** `a8ce19e`. Owner completion changes are in the working tree.
+**Baseline HEAD:** `6193851`. Barangay integration changes are in the working tree.
 
 ## v3 implementation update
+
+### Final Owner refinement and barangay rollout
+
+- Normal Admin approval grants Owner access and leaves facility creation and actual location entry to the Owner. Manage Courts is the sole Add Court entry. Manage Schedules enables its header action only when an eligible active court exists.
+- The authorized nine barangay rows are now present in the actual application database after an isolated backup restore confirmed row counts across 25 tables. Read-only rendering verified both real-data dropdowns and the existing approved Owner’s setup form. The Owner’s facility and first court still await their own submission.
+- Chrome checked the changed Owner screens at 360, 768, 1024 and 1280 px and exercised the synthetic approval, first-court, schedule and booking flow. See the [QA evidence](FINAL_QA_REPORT.md).
+
+### Owner interface references and first-court setup
+
+- Matched the five supplied references to the existing Owner Dashboard, Reservations, Courts, and Schedules layouts. Kept operational routes Owner-only and omitted participant count and Indoor/Outdoor fields because they are outside the approved schema.
+- Added approved-Owner setup from Add Court, record-specific empty states before setup, court availability switches, and schedule view and edit controls. Facility creation and first court save use one transaction. No database schema changes were needed.
+
+### Sogod barangays and existing Owner repair
+
+- Read-only inspection confirmed that the application uses `pickleball_reservation` and its `barangays` table was empty. Application #1 was approved and had both document records, but neither a facility nor an assignment existed. The recorded address specifies Barangay Rizal. Facility classification was not verified.
+- Added an idempotent seed for the nine approved locations. Admin and Player now use the same location list, with an exact barangay filter in Player discovery and an explicit Admin empty state. The audited approval and repair transactions are reused. Authorization for the actual database seed and repair is still pending.
 
 ### Owner operations and facility assignment
 

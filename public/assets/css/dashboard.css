@@ -75,6 +75,10 @@
     box-sizing: border-box;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -408,6 +412,36 @@ a:hover {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.pr-topbar-heading {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.pr-topbar-title {
+    font-family: var(--pr-font-display);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--pr-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0;
+}
+
+.pr-topbar-sub {
+    font-size: 12px;
+    color: var(--pr-muted);
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0;
 }
 
 .pr-drawer-toggle {
@@ -1459,6 +1493,73 @@ a:hover {
     color: #FFFFFF;
 }
 
+.pr-page-ellipsis {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 36px;
+    color: var(--pr-muted);
+    font-size: 13px;
+    user-select: none;
+}
+
+.pr-section-kicker {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pr-muted);
+    margin: 4px 0 12px;
+}
+
+/* Equal-Height Organized Settings Grid */
+.pr-settings-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.pr-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+}
+
+.pr-settings-grid--weighted {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.pr-settings-grid > .pr-card {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+}
+
+.pr-settings-grid > .pr-card > .pr-card-body,
+.pr-settings-grid > .pr-card.pr-card-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.pr-settings-grid .pr-form-stack {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.pr-settings-grid .pr-form-actions {
+    margin-top: auto;
+    padding-top: 16px;
+    border-top: 1px solid var(--pr-border);
+}
+
 /* Empty State */
 .pr-empty {
     padding: 44px 24px;
@@ -1614,8 +1715,8 @@ dialog.pr-dialog::backdrop {
 .pr-inline-feedback {
     display: flex;
     align-items: flex-start;
-    gap: 9px;
-    padding: 11px 14px;
+    gap: 10px;
+    padding: 12px 14px;
     border-radius: var(--pr-radius-md);
     background: var(--pr-danger-bg);
     border: 1px solid #F2C4C7;
@@ -1628,9 +1729,166 @@ dialog.pr-dialog::backdrop {
     display: none;
 }
 
-.pr-inline-feedback .pr-icon {
-    color: var(--pr-danger-dot);
+.pr-inline-feedback--success {
+    background: #EDF8F1;
+    border-color: #B8DEC6;
+    color: #154A34;
+}
+
+.pr-inline-feedback-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
     margin-top: 1px;
+    color: var(--pr-danger-dot);
+}
+
+.pr-inline-feedback--success .pr-inline-feedback-icon {
+    color: var(--pr-forest);
+}
+
+.pr-inline-feedback-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.pr-inline-feedback-title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.pr-inline-feedback-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: currentColor;
+    opacity: 0.7;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.pr-inline-feedback-close:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.06);
+}
+
+/* Floating Confirmation Toasts (Success / Error) */
+.pr-toast-stack {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 900;
+    width: min(390px, calc(100vw - 24px));
+    display: grid;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.pr-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-left: 4px solid var(--pr-forest);
+    box-shadow: 0 14px 36px rgba(11, 48, 34, 0.16);
+    animation: prToastIn 0.22s ease-out;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.pr-toast.is-leaving {
+    opacity: 0;
+    transform: translateY(8px);
+}
+
+.pr-toast--error {
+    border-left-color: var(--pr-danger-dot);
+}
+
+.pr-toast-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    flex: 0 0 auto;
+    background: #E8F5ED;
+    color: var(--pr-forest);
+}
+
+.pr-toast--error .pr-toast-badge {
+    background: var(--pr-danger-bg);
+    color: var(--pr-danger-dot);
+}
+
+.pr-toast-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.pr-toast-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--pr-ink);
+    line-height: 1.3;
+}
+
+.pr-toast-msg {
+    font-size: 12.5px;
+    color: var(--pr-muted);
+    line-height: 1.4;
+}
+
+.pr-toast-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--pr-muted);
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.pr-toast-close:hover {
+    background: var(--pr-surface-subtle);
+    color: var(--pr-ink);
+}
+
+@keyframes prToastIn {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 767px) {
+    .pr-toast-stack {
+        bottom: 16px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+    }
 }
 
 /* Owner Facility Context Strip, Form Cards, Checklists & Reviews */
@@ -1837,6 +2095,419 @@ dialog.pr-dialog::backdrop {
 
 .pr-metric-value--money {
     font-size: clamp(22px, 2vw, 28px);
+}
+
+.pr-metrics--reviews {
+    margin-top: -6px;
+    margin-bottom: 14px;
+}
+
+/* =========================================================
+   MINIMALIST HCI COMPONENTS (Tabs, Pills, Sectioned Forms, Modals)
+   ========================================================= */
+.pr-back-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.pr-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 4px 2px;
+    color: var(--pr-ink-secondary);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.pr-back-link:hover {
+    color: var(--pr-forest);
+}
+
+/* Status & Court Quick Filter Pills */
+.pr-pill-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.pr-pill-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--pr-border);
+    background: var(--pr-surface);
+    color: var(--pr-ink-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pr-pill-tab:hover {
+    border-color: var(--pr-border-strong);
+    background: var(--pr-surface-subtle);
+    color: var(--pr-forest);
+}
+
+.pr-pill-tab.is-active,
+.pr-pill-tab[aria-current="page"] {
+    background: var(--pr-sidebar-bg);
+    border-color: var(--pr-sidebar-bg);
+    color: #FFFFFF;
+}
+
+/* Compact Filter Strip (Single-Row Minimalist) */
+.pr-filter-bar--compact {
+    padding: 12px 16px;
+    gap: 10px;
+    align-items: center;
+}
+
+.pr-filter-bar--compact .pr-field {
+    gap: 0;
+}
+
+/* Segmented Tabs (Configure Schedule) */
+.pr-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--pr-surface-subtle);
+    border: 1px solid var(--pr-border);
+    flex-wrap: wrap;
+}
+
+.pr-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--pr-ink-secondary);
+    font-family: var(--pr-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pr-tab:hover {
+    color: var(--pr-ink);
+}
+
+.pr-tab[aria-selected="true"] {
+    background: var(--pr-surface);
+    color: var(--pr-forest);
+    box-shadow: var(--pr-shadow-xs);
+}
+
+.pr-tab-panel[hidden] {
+    display: none;
+}
+
+/* Systematic Sectioned Forms */
+.pr-form-section {
+    display: grid;
+    gap: 14px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--pr-border);
+}
+
+.pr-form-section:last-of-type {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.pr-form-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.pr-form-section-title {
+    font-family: var(--pr-font-display);
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--pr-ink);
+    margin: 0;
+}
+
+/* Live Pricing & Deposit Preview Strip */
+.pr-pricing-preview {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--pr-radius-md);
+    background: #F3F8F5;
+    border: 1px solid #D5E7DC;
+}
+
+.pr-pricing-preview-item span {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--pr-muted);
+}
+
+.pr-pricing-preview-item strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 14.5px;
+    color: var(--pr-forest);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Weekly Schedule At-a-Glance Strip */
+.pr-week-summary-card {
+    background: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-lg);
+    padding: 12px 16px;
+    margin-top: -6px;
+    margin-bottom: 14px;
+    box-shadow: var(--pr-shadow-xs);
+    display: grid;
+    gap: 10px;
+}
+
+.pr-week-summary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.pr-week-pills {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.pr-day-pill {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--pr-border);
+    background: var(--pr-surface-subtle);
+    text-align: center;
+}
+
+.pr-day-pill.is-open {
+    background: #F3F8F5;
+    border-color: #D2E6DA;
+}
+
+.pr-day-pill strong {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--pr-ink);
+}
+
+.pr-day-pill span {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--pr-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.pr-day-pill.is-open span {
+    color: var(--pr-success-text);
+    font-weight: 600;
+}
+
+/* Enhanced Weekly Schedule Editor Rows */
+dialog.pr-dialog--court {
+    width: min(540px, calc(100vw - 24px));
+}
+
+dialog.pr-dialog--schedule {
+    width: min(760px, calc(100vw - 24px));
+}
+
+dialog.pr-dialog--schedule > [data-schedule-studio] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: calc(100vh - 32px);
+}
+
+.pr-schedule-modal-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 11px 22px;
+    background: #FAFBFB;
+    border-bottom: 1px solid var(--pr-border);
+    flex: 0 0 auto;
+}
+
+.pr-schedule-modal-bar .pr-select {
+    min-height: 38px;
+    padding: 6px 34px 6px 12px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pr-schedule-modal-bar .pr-tab {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 12.5px;
+}
+
+.pr-quick-fill-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-surface-subtle);
+    border: 1px solid var(--pr-border);
+}
+
+.pr-quick-fill-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.pr-weekly-grid {
+    display: grid;
+    gap: 6px;
+}
+
+.pr-weekly-head {
+    display: grid;
+    grid-template-columns: 104px 52px minmax(0, 1fr) minmax(0, 1fr) 68px;
+    gap: 10px;
+    align-items: center;
+    padding: 0 10px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--pr-muted);
+}
+
+.pr-weekly-head span:last-child {
+    text-align: right;
+}
+
+.pr-weekly-day-row {
+    display: grid;
+    grid-template-columns: 104px 52px minmax(0, 1fr) minmax(0, 1fr) 68px;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: var(--pr-radius-md);
+    border: 1px solid var(--pr-border);
+    background: var(--pr-surface);
+}
+
+.pr-weekly-day-row .pr-select {
+    min-height: 36px;
+    padding: 5px 32px 5px 10px;
+    font-size: 13px;
+}
+
+.pr-weekly-day-row.is-closed {
+    background: var(--pr-surface-subtle);
+    opacity: 0.78;
+}
+
+.pr-slot-count {
+    text-align: right;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pr-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pr-weekly-day-row:not(.is-closed) .pr-slot-count {
+    color: var(--pr-success-text);
+}
+
+/* Chunked Reservation Details Modal Cards */
+.pr-modal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.pr-modal-box {
+    padding: 14px 16px;
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-surface-subtle);
+    border: 1px solid var(--pr-border);
+    display: grid;
+    gap: 8px;
+    align-content: start;
+}
+
+.pr-modal-box-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--pr-muted);
+    margin-bottom: 2px;
+}
+
+.pr-kv {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+}
+
+.pr-kv span {
+    color: var(--pr-muted);
+}
+
+.pr-kv strong {
+    color: var(--pr-ink);
+    text-align: right;
+}
+
+/* Booking Ref Compact Truncation */
+.pr-ref-mono {
+    display: block;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--pr-muted);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
 }
 
 /* Disclosure Panels */
@@ -2626,6 +3297,8 @@ dialog.pr-dialog::backdrop {
 
 @media (max-width: 767px) {
     .pr-two-col,
+    .pr-settings-grid,
+    .pr-settings-grid--weighted,
     .pr-form-grid-2,
     .pr-meta-tiles {
         grid-template-columns: 1fr;
@@ -2655,8 +3328,38 @@ dialog.pr-dialog::backdrop {
     }
 
     .pr-tool-label,
-    .pr-dashboard-user-meta {
+    .pr-dashboard-user-meta,
+    .pr-topbar-sub {
         display: none;
+    }
+
+    .pr-modal-grid,
+    .pr-pricing-preview {
+        grid-template-columns: 1fr;
+    }
+
+    .pr-week-pills {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pr-weekly-head {
+        display: none;
+    }
+
+    .pr-schedule-modal-bar {
+        padding: 10px 14px;
+    }
+
+    .pr-weekly-day-row {
+        grid-template-columns: 1fr auto;
+    }
+
+    .pr-weekly-day-row .pr-select {
+        grid-column: 1 / -1;
+    }
+
+    .pr-slot-count {
+        text-align: left;
     }
 
     .pr-topbar-divider {

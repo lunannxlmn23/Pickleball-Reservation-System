@@ -35,7 +35,7 @@ function blocked(int $status, callable $run): void
 {
     try {
         $run();
-    } catch (AdminError|PlayerError $error) {
+    } catch (AdminError|PlayerError|OwnerError $error) {
         verify($error->getCode() === $status, $error->getMessage());
         return;
     }
@@ -170,15 +170,23 @@ try {
     verify(adminApplications($db, $draft)['rows'][0]['rejection_reason'] === 'Synthetic rejection', 'Applicant reason is retained.');
     $db->execute_query("UPDATE owner_applications SET application_status = 'pending' WHERE application_id = ?", [$draft]);
     $barangay = (int) $db->query('SELECT barangay_id FROM barangays ORDER BY barangay_id LIMIT 1')->fetch_row()[0];
-    $approval = ['id' => $draft, 'barangay_id' => $barangay, 'facility_type' => 'Private'];
+    $approval = ['id' => $draft];
+    blocked(400, fn () => action($db, $admin, 'approve_application', $approval + ['barangay_id' => 2147483647]));
+    verify(adminApplications($db, $draft)['rows'][0]['application_status'] === 'pending' && ownerFacilities($db, $player2) === [],
+        'An invalid barangay leaves the application pending and creates no assignment.');
     action($db, $admin, 'approve_application', $approval);
     verify(adminApplications($db, $draft)['rows'][0]['application_status'] === 'approved', 'Resubmission may be approved.');
+    verify(ownerFacilities($db, $player2) === [], 'Normal approval requires no facility or location assignment.');
+    $_POST = ['barangay_id'=>(string)$barangay, 'address'=>'Actual Synthetic Address', 'facility_type'=>'Private',
+        'court_name'=>'Synthetic Approval Court','hourly_rate'=>'120','deposit_percent'=>'25','court_status'=>'Active'];
+    ownerCreateFirstCourt($db, $player2);
     $assigned = ownerFacilities($db, $player2);
-    verify(count($assigned) === 1 && $assigned[0]['listing_status'] === 'Pending Approval', 'Approval creates one unpublished assigned facility.');
+    verify(count($assigned) === 1 && $assigned[0]['listing_status'] === 'Pending Approval', 'Owner setup creates one unpublished assigned facility.');
+    verify((int) $db->execute_query('SELECT barangay_id FROM facilities WHERE facility_id=?',
+        [(int) $assigned[0]['facility_id']])->fetch_row()[0] === $barangay, 'Setup retains the Owner-selected barangay ID.');
     blocked(409, fn () => action($db, $admin, 'approve_application', $approval));
-    blocked(409, fn () => action($db, $admin, 'repair_application_assignment', $approval + ['reason'=>'Already assigned']));
-    $_POST = ['court_name'=>'Synthetic Approval Court','hourly_rate'=>'120','deposit_percent'=>'25'];
-    ownerSaveCourt($db, $player2, 'create_court', (int) $assigned[0]['facility_id']);
+    $repairFields = ['barangay_id' => $barangay, 'facility_type' => 'Private'];
+    blocked(409, fn () => action($db, $admin, 'repair_application_assignment', $approval + $repairFields + ['reason'=>'Already assigned']));
     verify(count(ownerCourts($db, $player2, (int) $assigned[0]['facility_id'])) === 1, 'New Owner can add a court before publishing.');
     $newFacility = (int) $assigned[0]['facility_id'];
     $newCourt = (int) ownerCourts($db,$player2,$newFacility)[0]['court_id'];
@@ -190,6 +198,15 @@ try {
     verify(!playerAvailableSlots($db,'',$day,playerSchemaCapabilities($db),'',$newCourt),'Unpublished slots remain private.');
     ownerPublishListing($db,$player2,$newFacility);
     verify(count(playerAvailableSlots($db,'',$day,playerSchemaCapabilities($db),'',$newCourt)) === 2,'Publishing exposes eligible slots.');
+    $db->execute_query('INSERT INTO barangays (barangay_name) VALUES (?)', ['Synthetic Filter '.bin2hex(random_bytes(5))]);
+    $otherBarangay = (int) $db->insert_id;
+    $capabilities = playerSchemaCapabilities($db);
+    verify(count(playerAvailableSlots($db, '', $day, $capabilities, court: $newCourt, barangay: $barangay)) === 2
+        && !playerAvailableSlots($db, '', $day, $capabilities, court: $newCourt, barangay: $otherBarangay),
+        'Exact barangay filtering returns only the matching public discovery results.');
+    $db->execute_query("UPDATE facilities SET listing_status='Suspended' WHERE facility_id=?", [$newFacility]);
+    verify(!playerAvailableSlots($db, '', $day, $capabilities, court: $newCourt, barangay: $barangay),
+        'A barangay filter never exposes a suspended listing.');
 
     $db->execute_query("INSERT INTO users (fullname,username,email,password,role) VALUES (?,?,?,?,'owner')",
         ['Synthetic Missing Owner','pr_repair_'.bin2hex(random_bytes(5)),bin2hex(random_bytes(6)).'@example.test',password_hash('Synthetic-pass',PASSWORD_BCRYPT)]);
@@ -211,10 +228,44 @@ try {
         $db->execute_query('INSERT INTO owner_application_documents (application_id,document_type,storage_key) VALUES (?,?,?)',
             [$legacyApplication,$type,'owner-applications/'.bin2hex(random_bytes(32)).'.pdf']);
     }
-    $repair = array_replace($approval,['id'=>$legacyApplication,'reason'=>'Verified orphaned approval']);
+    $repair = ['id'=>$legacyApplication,'reason'=>'Verified orphaned approval'] + $repairFields;
+    blocked(400, fn () => action($db, $admin, 'repair_application_assignment', array_replace($repair, ['reason' => ''])));
     action($db,$admin,'repair_application_assignment',$repair);
     verify(count(ownerFacilities($db,$legacyOwner)) === 1,'Repair provisions a documented orphaned approval.');
     blocked(409,fn()=>action($db,$admin,'repair_application_assignment',$repair));
+
+    $db->execute_query("INSERT INTO users (fullname,username,email,password,role) VALUES (?,?,?,?,'owner')",
+        ['Synthetic First Court Owner','pr_setup_'.bin2hex(random_bytes(5)),bin2hex(random_bytes(6)).'@example.test',password_hash('Synthetic-pass',PASSWORD_BCRYPT)]);
+    $selfOwner = (int) $db->insert_id;
+    $db->execute_query("INSERT INTO owner_applications (user_id,business_name,business_type,business_address,contact_number,application_status)
+        VALUES (?,?,'individual','Submitted Address','5550100','approved')",[$selfOwner,'Self Setup '.bin2hex(random_bytes(6))]);
+    $selfApplication = (int) $db->insert_id;
+    foreach (['business','facility'] as $type) {
+        $db->execute_query('INSERT INTO owner_application_documents (application_id,document_type,storage_key) VALUES (?,?,?)',
+            [$selfApplication,$type,'owner-applications/'.bin2hex(random_bytes(32)).'.pdf']);
+    }
+    $_POST = ['barangay_id'=>(string)$barangay,'facility_type'=>'Private','address'=>'Actual Test Address',
+        'court_name'=>'First Test Court','hourly_rate'=>'240.00','deposit_percent'=>'25','court_status'=>'Active'];
+    $db->query('SAVEPOINT first_court_attempt');
+    $_POST['deposit_percent'] = '99.5';
+    blocked(400, fn()=>ownerCreateFirstCourt($db,$selfOwner));
+    $db->query('ROLLBACK TO SAVEPOINT first_court_attempt');
+    verify(ownerFacilities($db,$selfOwner) === [] && ownerFirstFacilityApplication($db,$selfOwner) !== null,
+        'Failed court validation can roll back facilities, assignments and audit provenance.');
+    $_POST['deposit_percent'] = '25';
+    $first = ownerCreateFirstCourt($db,$selfOwner);
+    $firstFacility = ownerFacilities($db,$selfOwner)[0];
+    $firstCourt = ownerCourts($db,$selfOwner,$first['facility'])[0];
+    verify($firstFacility['listing_status'] === 'Pending Approval' && $firstFacility['address'] === 'Actual Test Address'
+        && $firstCourt['court_name'] === 'First Test Court' && (int)$firstCourt['deposit_percent'] === 25,
+        'Self-service creates an active assignment, unpublished facility and first court together.');
+    blocked(409, fn()=>ownerCreateFirstCourt($db,$selfOwner));
+    blocked(409, fn()=>action($db,$admin,'repair_application_assignment',array_replace($repair,['id'=>$selfApplication])));
+    $_POST = ['court_status'=>'Inactive'];
+    ownerSaveCourt($db,$selfOwner,'set_court_status',(int)$firstCourt['court_id']);
+    $inactive = ownerCourts($db,$selfOwner,$first['facility'])[0];
+    verify($inactive['court_status'] === 'Inactive' && $inactive['hourly_rate'] === '240.00'
+        && (int)$inactive['deposit_percent'] === 25, 'Availability toggle preserves price and deposit.');
 
     $assignment = (int) adminRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE facility_id = ? AND owner_id = ?', [$facility, $owner])[0]['facility_owner_id'];
     action($db, $admin, 'deactivate_assignment', ['id' => $assignment, 'facility_id' => $facility, 'reason' => 'Correct assignment']);

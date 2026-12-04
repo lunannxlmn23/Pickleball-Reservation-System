@@ -10,6 +10,9 @@ $hasActiveFilters = $search !== ''
     || ($params['to'] ?? null) !== null
     || ($isRefundReport ? $reportStatus !== 'Due' : $reportStatus !== '');
 $resetHref = '?view=' . $view . '&facility=' . $facilityId;
+$quickPills = $isRefundReport
+    ? ['Due' => 'Refunds Due', 'Completed' => 'Completed', '' => 'All History']
+    : ['' => 'All Payments', 'Paid' => 'Verified (Paid)', 'Pending Verification' => 'Pending Review', 'Refunded' => 'Refunded'];
 ?>
 
 <?php if ($isRefundReport): ?>
@@ -78,7 +81,7 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
             </div>
             <div>
                 <p class="pr-metric-value pr-metric-value--money"><?= ownerEscape(ownerAmount((string) $reportTotals['month'])) ?></p>
-                <p class="pr-metric-sub">Gross verified (Manila month)</p>
+                <p class="pr-metric-sub">Gross verified this month</p>
             </div>
         </article>
 
@@ -107,23 +110,37 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
 
     <div class="pr-notice pr-notice--info">
         <?= pr_icon('info') ?>
-        <span>Figures represent manually verified reservation payments and recorded refunds for this facility only. Pending receipts, rejected submissions, and unpaid balances are excluded. PickleReserve does not hold wallet balances or process automated payouts.</span>
+        <span>Figures represent manually verified reservation payments and recorded refunds only. Pending receipts, rejected submissions, and unpaid balances are excluded. PickleReserve does not hold wallet balances or process automated payouts.</span>
     </div>
 <?php endif; ?>
 
-<form method="get" class="pr-filter-bar">
+<nav class="pr-pill-strip" aria-label="<?= $isRefundReport ? 'Quick refund status filter' : 'Quick payment status filter' ?>">
+    <?php foreach ($quickPills as $pillStatus => $pillLabel): ?>
+        <?php
+        $pillParams = ['view' => $view, 'facility' => $facilityId, 'status' => $pillStatus];
+        if ($search !== '') $pillParams['search'] = $search;
+        if (($params['from'] ?? null) !== null) $pillParams['from'] = $params['from'];
+        if (($params['to'] ?? null) !== null) $pillParams['to'] = $params['to'];
+        ?>
+        <a class="pr-pill-tab<?= $reportStatus === $pillStatus ? ' is-active' : '' ?>" href="?<?= ownerEscape(http_build_query($pillParams)) ?>">
+            <?= ownerEscape($pillLabel) ?>
+        </a>
+    <?php endforeach; ?>
+</nav>
+
+<form method="get" class="pr-filter-bar pr-filter-bar--compact">
     <input type="hidden" name="view" value="<?= ownerEscape($view) ?>">
     <input type="hidden" name="facility" value="<?= $facilityId ?>">
     <label class="pr-field pr-field--grow">
-        <span><?= $isRefundReport ? 'Search by Player or Reference' : 'Search by Player, Court, or Reference' ?></span>
+        <span class="pr-sr-only"><?= $isRefundReport ? 'Search by Player or Reference' : 'Search by Player, Court, or Reference' ?></span>
         <span class="pr-input-icon-wrap">
             <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
-            <input class="pr-input" name="search" maxlength="100" placeholder="Player name, court, or booking ref…" value="<?= ownerEscape($search) ?>">
+            <input class="pr-input" name="search" maxlength="100" placeholder="Search player, court, or booking ref…" value="<?= ownerEscape($search) ?>">
         </span>
     </label>
     <label class="pr-field">
-        <span><?= $isRefundReport ? 'Refund Status' : 'Payment Status' ?></span>
-        <select name="status" class="pr-select">
+        <span class="pr-sr-only"><?= $isRefundReport ? 'Refund Status' : 'Payment Status' ?></span>
+        <select name="status" class="pr-select" aria-label="<?= $isRefundReport ? 'Filter by refund status' : 'Filter by payment status' ?>">
             <option value=""<?= $reportStatus === '' ? ' selected' : '' ?>>All Statuses</option>
             <?php foreach ($reportStatuses as $statusOption): ?>
                 <option value="<?= ownerEscape($statusOption) ?>"<?= $statusOption === $reportStatus ? ' selected' : '' ?>><?= ownerEscape($statusOption) ?></option>
@@ -131,17 +148,20 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
         </select>
     </label>
     <label class="pr-field">
-        <span>From Date</span>
-        <input class="pr-input" name="from" type="date" value="<?= ownerEscape($params['from'] ?? '') ?>">
+        <span class="pr-sr-only">From Date</span>
+        <input class="pr-input" name="from" type="date" aria-label="From date" value="<?= ownerEscape($params['from'] ?? '') ?>">
     </label>
     <label class="pr-field">
-        <span>To Date</span>
-        <input class="pr-input" name="to" type="date" value="<?= ownerEscape($params['to'] ?? '') ?>">
+        <span class="pr-sr-only">To Date</span>
+        <input class="pr-input" name="to" type="date" aria-label="To date" value="<?= ownerEscape($params['to'] ?? '') ?>">
     </label>
     <button class="pr-btn pr-btn--primary" type="submit">
         <?= pr_icon('search', 'pr-icon pr-icon--sm') ?>
         <span>Search</span>
     </button>
+    <?php if ($hasActiveFilters): ?>
+        <a class="pr-btn pr-btn--ghost" href="<?= ownerEscape($resetHref) ?>">Reset</a>
+    <?php endif; ?>
 </form>
 
 <section class="pr-card">
@@ -150,12 +170,6 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
             <h2 class="pr-card-title"><?= $isRefundReport ? 'Refund Records' : 'Recorded Payments' ?></h2>
             <span class="pr-count-pill"><?= number_format((int) $report['total']) ?> Total</span>
         </div>
-        <?php if ($hasActiveFilters): ?>
-            <a class="pr-btn pr-btn--ghost pr-btn--sm" href="<?= ownerEscape($resetHref) ?>">
-                <?= pr_icon('rotate-ccw', 'pr-icon pr-icon--sm') ?>
-                <span>Reset Filters</span>
-            </a>
-        <?php endif; ?>
     </div>
 
     <?php if (!$report['rows']): ?>
@@ -245,7 +259,7 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
                             <tr>
                                 <td>
                                     <strong class="pr-mono"><?= ownerEscape($record['booking_reference']) ?></strong>
-                                    <span class="pr-cell-sub pr-mono">
+                                    <span class="pr-ref-mono">
                                         <?= ownerEscape($record['refund_reference'] ?: ($record['refund_id'] ? 'Refund #' . $record['refund_id'] : 'Reservation #' . $record['reservation_id'])) ?>
                                     </span>
                                 </td>
@@ -301,7 +315,7 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
                             <tr>
                                 <td>
                                     <strong class="pr-mono">Payment #<?= (int) $record['payment_id'] ?></strong>
-                                    <span class="pr-cell-sub pr-mono"><?= ownerEscape($record['booking_reference']) ?></span>
+                                    <span class="pr-ref-mono"><?= ownerEscape($record['booking_reference']) ?></span>
                                 </td>
                                 <td>
                                     <div class="pr-cell-entity">
@@ -312,7 +326,7 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
                                 <td><?= ownerEscape($record['court_name']) ?></td>
                                 <td class="pr-mono">
                                     <strong><?= ownerEscape(ownerAmount($record['amount'])) ?></strong>
-                                    <span class="pr-cell-sub"><?= $isVerifiedPayment ? 'Verified payment' : 'Not counted in net total' ?></span>
+                                    <span class="pr-cell-sub"><?= $isVerifiedPayment ? 'Verified payment' : 'Excluded from net' ?></span>
                                 </td>
                                 <td class="pr-mono">
                                     <?php if ($record['verified_at']): ?>
@@ -345,7 +359,7 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
                 <div class="pr-dialog-head">
                     <div>
                         <h3 id="<?= ownerEscape($dialogId) ?>-title"><?= $isRefundReport ? 'Refund Details' : 'Recorded Payment Details' ?></h3>
-                        <p class="pr-small pr-mono" style="margin-top:2px;"><?= ownerEscape($record['booking_reference']) ?></p>
+                        <p class="pr-small pr-mono" style="margin-top:2px;"><?= ownerEscape($record['booking_reference']) ?> · <?= ownerEscape($record['fullname']) ?></p>
                     </div>
                     <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog">
                         <?= pr_icon('x', 'pr-icon pr-icon--sm') ?>
@@ -364,21 +378,31 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
                             default => 'pr-badge--neutral',
                         };
                         ?>
-                        <dl class="pr-dl">
-                            <dt>Reservation Ref</dt><dd class="pr-mono"><strong><?= ownerEscape($record['booking_reference']) ?></strong></dd>
-                            <dt>Player</dt><dd><?= ownerEscape($record['fullname']) ?></dd>
-                            <dt>Court</dt><dd><?= ownerEscape($record['court_name']) ?></dd>
-                            <dt>Refund Amount</dt><dd class="pr-mono"><strong><?= ownerEscape(ownerAmount($record['refund_amount'])) ?></strong></dd>
-                            <dt>Refund Status</dt><dd><span class="pr-badge <?= $refundBadge ?> pr-badge--dot"><?= ownerEscape($refundLabel) ?></span></dd>
-                            <dt>Date Created</dt><dd class="pr-mono"><?= ownerEscape(ownerManilaTime($record['opened'])) ?></dd>
-                            <dt>Refund Reason</dt><dd><?= ownerEscape($record['reason'] ?: 'No reason recorded.') ?></dd>
-                            <?php if ($record['completed']): ?>
-                                <dt>Completed At</dt><dd class="pr-mono"><?= ownerEscape(ownerManilaTime($record['completed'])) ?></dd>
-                            <?php endif; ?>
+                        <div class="pr-modal-grid">
+                            <div class="pr-modal-box">
+                                <span class="pr-modal-box-title">Reservation</span>
+                                <div class="pr-kv"><span>Reference</span><strong class="pr-mono"><?= ownerEscape($record['booking_reference']) ?></strong></div>
+                                <div class="pr-kv"><span>Player</span><strong><?= ownerEscape($record['fullname']) ?></strong></div>
+                                <div class="pr-kv"><span>Court</span><strong><?= ownerEscape($record['court_name']) ?></strong></div>
+                            </div>
+                            <div class="pr-modal-box">
+                                <span class="pr-modal-box-title">Refund Status</span>
+                                <div class="pr-kv"><span>Amount</span><strong class="pr-mono"><?= ownerEscape(ownerAmount($record['refund_amount'])) ?></strong></div>
+                                <div class="pr-kv"><span>Status</span><span class="pr-badge <?= $refundBadge ?> pr-badge--dot"><?= ownerEscape($refundLabel) ?></span></div>
+                                <div class="pr-kv"><span>Opened</span><strong class="pr-mono"><?= ownerEscape(ownerManilaDateLabel($record['opened'])) ?></strong></div>
+                                <?php if ($record['completed']): ?>
+                                    <div class="pr-kv"><span>Completed</span><strong class="pr-mono"><?= ownerEscape(ownerManilaDateLabel($record['completed'])) ?></strong></div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                        <div class="pr-modal-box">
+                            <span class="pr-modal-box-title">Notes &amp; Reference</span>
+                            <div class="pr-kv"><span>Reason</span><strong><?= ownerEscape($record['reason'] ?: 'No reason recorded.') ?></strong></div>
                             <?php if ($record['refund_reference']): ?>
-                                <dt>Completion Ref / Note</dt><dd class="pr-mono"><?= ownerEscape($record['refund_reference']) ?></dd>
+                                <div class="pr-kv"><span>Completion Ref</span><strong class="pr-mono"><?= ownerEscape($record['refund_reference']) ?></strong></div>
                             <?php endif; ?>
-                        </dl>
+                        </div>
 
                         <?php if ($record['refund_required'] && !$record['is_completed']): ?>
                             <div class="pr-dialog-section">
@@ -405,19 +429,25 @@ $resetHref = '?view=' . $view . '&facility=' . $facilityId;
                             </div>
                         <?php endif; ?>
                     <?php else: ?>
-                        <dl class="pr-dl">
-                            <dt>Payment Reference</dt><dd class="pr-mono"><strong>Payment #<?= (int) $record['payment_id'] ?></strong></dd>
-                            <dt>Booking Reference</dt><dd class="pr-mono"><?= ownerEscape($record['booking_reference']) ?></dd>
-                            <dt>Player</dt><dd><?= ownerEscape($record['fullname']) ?></dd>
-                            <dt>Court</dt><dd><?= ownerEscape($record['court_name']) ?></dd>
-                            <dt>Recorded Amount</dt><dd class="pr-mono"><strong><?= ownerEscape(ownerAmount($record['amount'])) ?></strong></dd>
-                            <dt>Payment Status</dt><dd><span class="pr-badge <?= ownerBadgeClass((string) $record['payment_status']) ?> pr-badge--dot"><?= ownerEscape($record['payment_status']) ?></span></dd>
-                            <dt>Verification Date</dt><dd class="pr-mono"><?= $record['verified_at'] ? ownerEscape(ownerManilaTime($record['verified_at'])) : 'Not verified' ?></dd>
-                            <dt>Related Refund</dt><dd class="pr-mono"><?= $record['refund_amount'] !== null ? ownerEscape(ownerAmount($record['refund_amount'])) : 'None' ?></dd>
-                        </dl>
+                        <div class="pr-modal-grid">
+                            <div class="pr-modal-box">
+                                <span class="pr-modal-box-title">Booking Info</span>
+                                <div class="pr-kv"><span>Payment ID</span><strong class="pr-mono">#<?= (int) $record['payment_id'] ?></strong></div>
+                                <div class="pr-kv"><span>Booking Ref</span><strong class="pr-mono"><?= ownerEscape($record['booking_reference']) ?></strong></div>
+                                <div class="pr-kv"><span>Player</span><strong><?= ownerEscape($record['fullname']) ?></strong></div>
+                                <div class="pr-kv"><span>Court</span><strong><?= ownerEscape($record['court_name']) ?></strong></div>
+                            </div>
+                            <div class="pr-modal-box">
+                                <span class="pr-modal-box-title">Verification</span>
+                                <div class="pr-kv"><span>Amount</span><strong class="pr-mono"><?= ownerEscape(ownerAmount($record['amount'])) ?></strong></div>
+                                <div class="pr-kv"><span>Status</span><span class="pr-badge <?= ownerBadgeClass((string) $record['payment_status']) ?> pr-badge--dot"><?= ownerEscape($record['payment_status']) ?></span></div>
+                                <div class="pr-kv"><span>Verified</span><strong class="pr-mono"><?= $record['verified_at'] ? ownerEscape(ownerManilaTime($record['verified_at'])) : 'Not verified' ?></strong></div>
+                                <div class="pr-kv"><span>Refund</span><strong class="pr-mono"><?= $record['refund_amount'] !== null ? ownerEscape(ownerAmount($record['refund_amount'])) : 'None' ?></strong></div>
+                            </div>
+                        </div>
                         <?php if ($record['receipt_path']): ?>
-                            <div class="pr-dialog-section">
-                                <a class="pr-btn pr-btn--secondary pr-btn--sm" style="justify-self:start;" href="payment_receipt.php?id=<?= (int) $record['payment_id'] ?>">
+                            <div>
+                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="payment_receipt.php?id=<?= (int) $record['payment_id'] ?>">
                                     <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
                                     <span>View Uploaded Receipt</span>
                                 </a>

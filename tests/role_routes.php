@@ -95,7 +95,7 @@ $helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owne
 $files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
     ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'public/notification_read.php',
     'app/views/shared/dashboard_layout.php', 'app/views/shared/icons.php', 'app/shared/request_limits.php',
-    'app/shared/request_path.php', 'app/shared/reviews.php', 'public/index.php', 'public/landing_page.php', 'public/login.php',
+    'app/shared/request_path.php', 'app/shared/reviews.php', 'app/shared/barangays.php', 'public/index.php', 'public/landing_page.php', 'public/login.php',
     'public/register.php', 'public/list_your_courts.php', 'app/owner/application_fields.php',
     'app/views/owner/application_fields.php'];
 $directories = [];
@@ -193,14 +193,39 @@ PHP);
             'admin_application' => $state,
         ], 200);
         verify(str_contains($page['body'], 'name="action" value="' . $action . '"')
-            && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>'),
-            'Application approval and repair need the verified barangay choices.');
+            && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>') === ($state === 'approved'),
+            'Only the exceptional assignment correction needs Admin barangay choices.');
     }
+    $emptyLocations = request('admin/dashboard.php', [
+        'role' => 'admin', 'query' => ['view' => 'applications'], 'admin_application' => 'pending', 'missing_barangays' => true,
+    ], 200);
+    verify(!str_contains($emptyLocations['body'], 'name="barangay_id"')
+        && str_contains($emptyLocations['body'], 'value="approve_application"')
+        && str_contains($emptyLocations['body'], 'value="reject_application"'), 'Normal review works with an empty location table.');
+    request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'book', 'barangay' => '99']], 400);
     $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');
     request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports', 'status' => 'invalid']], 400);
     request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'reviews', 'facility' => 11]], 200);
     request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'reviews', 'facility' => 21]], 404);
+    $newOwner = ['role' => 'owner', 'unassigned' => true, 'setup_application' => true];
+    $page = request('owner/dashboard.php', $newOwner, 200);
+    verify(str_contains($page['body'], 'Unique Players') && str_contains($page['body'], 'Recent Reservations'), 'An unassigned Owner dashboard keeps its metrics.');
+    foreach (['dashboard', 'reservations', 'courts', 'schedules', 'refunds_due', 'earnings', 'reviews'] as $view) {
+        $empty = request('owner/dashboard.php', $newOwner + ['query' => ['view' => $view]], 200)['body'];
+        verify(substr_count($empty, '<span>Add Court</span>') === ($view === 'courts' ? 1 : 0)
+            && !str_contains($empty, 'Use Add Court to set up'), "Only Courts renders its Add Court action ($view).");
+        if ($view === 'schedules') {
+            verify(str_contains($empty, 'type="button" disabled') && str_contains($empty, 'Add a court in the Courts section'),
+                'Without an eligible court, the schedule action is disabled and explained.');
+        }
+    }
+    $page = request('owner/dashboard.php', $newOwner + ['query' => ['view' => 'courts', 'mode' => 'add']], 200);
+    verify(str_contains($page['body'], 'value="create_first_court"') && str_contains($page['body'], 'Synthetic Barangay'),
+        'The approved Owner sees the location and first court form.');
+    request('owner/actions.php', ['role' => 'player', 'method' => 'POST', 'post' => ['action' => 'create_first_court']], 403);
+    request('owner/actions.php', ['role' => 'owner', 'method' => 'POST',
+        'post' => ['action' => 'create_first_court', 'csrf_token' => 'fixture-token', 'facility_id' => '21']], 400);
     foreach (['admin', 'owner', 'player'] as $role) {
         request("$role/dashboard.php", ['role' => $role, 'suspended' => true], 403);
         $page = request("$role/dashboard.php", [

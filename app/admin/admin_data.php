@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../shared/auth.php';
 require_once __DIR__ . '/../shared/notifications.php';
+require_once __DIR__ . '/../shared/barangays.php';
+require_once __DIR__ . '/../owner/application_fields.php';
 denyDirectAccess(__FILE__);
 
 final class AdminError extends RuntimeException {}
@@ -164,11 +166,7 @@ function adminChangePassword(mysqli $db, int $id): string
 
 function adminCompleteApplication(): string
 {
-    return "CHAR_LENGTH(TRIM(a.business_name)) > 0 AND a.business_type IS NOT NULL
-        AND CHAR_LENGTH(TRIM(a.business_address)) > 0 AND CHAR_LENGTH(TRIM(a.contact_number)) > 0
-        AND (SELECT COUNT(DISTINCT d.document_type) FROM owner_application_documents d
-            WHERE d.application_id = a.application_id AND CHAR_LENGTH(TRIM(d.storage_key)) > 0
-              AND d.document_type IN ('business','facility')) = 2";
+    return completeOwnerApplicationCondition();
 }
 
 function adminApplications(mysqli $db, ?int $id = null, int $size = 20): array
@@ -366,15 +364,14 @@ function adminReviewApplication(mysqli $db, int $adminId, int $id, bool $approve
         if ($userId === $adminId || ($account['role'] ?? null) !== 'player' || $account['account_status'] !== 'Active') {
             throw new AdminError('Only an eligible Player can be promoted through an application.', 409);
         }
-        adminProvisionApplicationFacility($db, $adminId, $id, $application);
         $db->execute_query("UPDATE users SET role = 'owner' WHERE id = ?", [$userId]);
     }
     $reason = $approve ? null : adminText('reason', 500);
     $db->execute_query('UPDATE owner_applications SET application_status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
         rejection_reason = ? WHERE application_id = ?', [$approve ? 'approved' : 'rejected', $adminId, $reason, $id]);
-    notifyUser($db, $userId, $approve ? 'Your Owner application was approved. Sign in again to access the Owner area.'
+    notifyUser($db, $userId, $approve ? 'Your Owner application was approved. Sign in again and open Courts to set up your facility.'
         : 'Your Owner application was rejected. Reason: ' . $reason);
-    return $approve ? 'Application approved. The Owner can now configure the assigned facility.' : 'Application rejected.';
+    return $approve ? 'Application approved. The Owner can now set up their facility from Courts.' : 'Application rejected.';
 }
 
 function adminReviewListing(mysqli $db, int $id, bool $approve): string

@@ -93,8 +93,19 @@ try {
         $date = playerManilaDate($_GET['date'] ?? $today->format('Y-m-d'));
         $court = filter_var($_GET['court'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) ?: null;
         $filters = ['date'=>$date->format('Y-m-d'),'search'=>$search,'type'=>$type];
+        $barangay = null;
+        if (isset($_GET['barangay']) && $_GET['barangay'] !== '') {
+            $barangay = filter_var($_GET['barangay'], FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+            if ($barangay === false) throw new PlayerError('Select a valid barangay.', 400);
+            $filters['barangay'] = $barangay;
+        }
         if ($step === 'courts') {
-            $slots = playerAvailableSlots($db,$search,$date,$schema,$type);
+            $locations = array_column(barangayOptions($db), 'barangay_name', 'barangay_id');
+            if ($barangay !== null && !isset($locations[$barangay])) {
+                throw new PlayerError('Select a valid barangay.', 400);
+            }
+            $slots = playerAvailableSlots($db,$search,$date,$schema,$type,barangay:$barangay);
             $courts = array_column($slots,null,'court_id');
         } else {
             if ($court === null) throw new PlayerError('Select an available court.',404);
@@ -102,8 +113,9 @@ try {
             $slots = playerAvailableSlots($db,'',$month,$schema,'',$court,$month->modify('+1 month'));
             $slotsByDay = [];
             foreach ($slots as $slot) $slotsByDay[playerLocal($slot['start_time'])->format('Y-m-d')][] = $slot;
-            $courtRow = $slots[0] ?? $db->execute_query("SELECT c.court_id,c.court_name,f.facility_name,f.address,f.facility_type,f.description
-                FROM courts c JOIN facilities f ON f.facility_id=c.facility_id WHERE c.court_id=? AND c.court_status='Active'
+            $courtRow = $slots[0] ?? $db->execute_query("SELECT c.court_id,c.court_name,f.facility_name,f.address,f.facility_type,f.description,b.barangay_name
+                FROM courts c JOIN facilities f ON f.facility_id=c.facility_id JOIN barangays b ON b.barangay_id=f.barangay_id
+                WHERE c.court_id=? AND c.court_status='Active'
                 AND f.listing_status='Active' AND EXISTS (SELECT 1 FROM facility_owners a
                 WHERE a.facility_id=f.facility_id AND a.assignment_status='Active')",[$court])->fetch_assoc();
             if (!$courtRow) throw new PlayerError('Court not available.',404);

@@ -1,5 +1,14 @@
 <?php
 
+function completeOwnerApplicationCondition(): string
+{
+    return "CHAR_LENGTH(TRIM(a.business_name)) > 0 AND a.business_type IS NOT NULL
+        AND CHAR_LENGTH(TRIM(a.business_address)) > 0 AND CHAR_LENGTH(TRIM(a.contact_number)) > 0
+        AND (SELECT COUNT(DISTINCT d.document_type) FROM owner_application_documents d
+            WHERE d.application_id = a.application_id AND CHAR_LENGTH(TRIM(d.storage_key)) > 0
+              AND d.document_type IN ('business','facility')) = 2";
+}
+
 function ownerApplicationFields(): array
 {
     $businessName = trim(postString('business_name'));
