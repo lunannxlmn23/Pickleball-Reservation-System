@@ -57,7 +57,7 @@ function adminToday(): string
     return (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
 }
 
-function adminPage(mysqli $db, string $from, string $select, string $order, array $values, string $key, int $size = 20, array $selectValues = []): array
+function adminPage(mysqli $db, string $from, string $select, string $order, array $values, string $key, int $size = 5, array $selectValues = []): array
 {
     $total = (int) adminRows($db, "SELECT COUNT(*) AS total $from", $values)[0]['total'];
     $pages = max(1, (int) ceil($total / $size));
@@ -169,7 +169,7 @@ function adminCompleteApplication(): string
     return completeOwnerApplicationCondition();
 }
 
-function adminApplications(mysqli $db, ?int $id = null, int $size = 20): array
+function adminApplications(mysqli $db, ?int $id = null, int $size = 5): array
 {
     $from = 'FROM owner_applications a JOIN users u ON u.id = a.user_id LEFT JOIN users reviewer ON reviewer.id = a.reviewed_by WHERE '
         . adminCompleteApplication();
@@ -231,7 +231,7 @@ function adminFacilities(mysqli $db): array
          (SELECT GROUP_CONCAT(u.fullname ORDER BY u.fullname SEPARATOR ', ') FROM facility_owners a JOIN users u ON u.id = a.owner_id
           WHERE a.facility_id = f.facility_id AND a.assignment_status = 'Active') AS owners,
          (f.listing_status = 'Active' AND NOT EXISTS (SELECT 1 FROM court_permissions p WHERE $condition)) AS needs_review",
-        'f.facility_id DESC', [], 'facilities', 20, [adminToday()]);
+        'f.facility_id DESC', [], 'facilities', 5, [adminToday()]);
 }
 
 function adminPermissionEligibilitySql(): string
