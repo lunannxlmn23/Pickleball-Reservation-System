@@ -292,6 +292,7 @@ try {
     if ($facility) {
         $facilityId = (int) $facility['facility_id'];
         $courts = array_column(ownerCourts($db, $ownerId, $facilityId), null, 'court_id');
+        $courtPhotosByCourt = $view === 'courts' ? ownerCourtPhotosByCourt($db, array_keys($courts)) : [];
         if ($selectedCourt !== null && !isset($courts[$selectedCourt])) {
             throw new OwnerError('Court not available.', 404);
         }
@@ -832,7 +833,7 @@ if ($view === 'courts' && $mode === 'add') {
                             </span>
                         </div>
                         <div class="pr-card-body">
-                            <?php ownerCourtForm($facilityId, $depositBounds, $courts[$selectedCourt], $facility, '?view=courts&facility=' . $facilityId); ?>
+                            <?php ownerCourtForm($facilityId, $depositBounds, $courts[$selectedCourt], $facility, '?view=courts&facility=' . $facilityId, null, [], false, $courtPhotosByCourt[$selectedCourt] ?? []); ?>
                         </div>
                     </section>
 
@@ -926,7 +927,11 @@ if ($view === 'courts' && $mode === 'add') {
                                             <tr>
                                                 <td>
                                                     <div class="pr-cell-entity">
-                                                        <span class="pr-cell-icon"><?= pr_icon('paddle', 'pr-icon pr-icon--sm') ?></span>
+                                                        <?php if (!empty($court['photo_path'])): ?>
+                                                            <img class="pr-cell-thumb" src="../<?= ownerEscape((string) $court['photo_path']) ?>" alt="<?= ownerEscape($court['court_name']) ?>">
+                                                        <?php else: ?>
+                                                            <span class="pr-cell-icon"><?= pr_icon('paddle', 'pr-icon pr-icon--sm') ?></span>
+                                                        <?php endif; ?>
                                                         <div>
                                                             <strong><?= ownerEscape($court['court_name']) ?></strong>
                                                             <span class="pr-cell-sub">1-hour fixed slots</span>
@@ -998,6 +1003,39 @@ if ($view === 'courts' && $mode === 'add') {
                                         </button>
                                     </div>
                                     <div class="pr-dialog-body">
+                                        <?php
+                                        $dialogPhotos = $courtPhotosByCourt[$cId] ?? [];
+                                        if (!$dialogPhotos && !empty($court['photo_path'])) {
+                                            $dialogPhotos = [['photo_path' => (string) $court['photo_path']]];
+                                        }
+                                        ?>
+                                        <?php if ($dialogPhotos): ?>
+                                            <div class="pr-carousel pr-carousel--modal" data-carousel>
+                                                <div class="pr-carousel-viewport">
+                                                    <div class="pr-carousel-track" data-carousel-track>
+                                                        <?php foreach ($dialogPhotos as $pIdx => $pRow): ?>
+                                                            <figure class="pr-carousel-slide">
+                                                                <img src="../<?= ownerEscape((string) $pRow['photo_path']) ?>" alt="<?= ownerEscape($court['court_name'] . ' photo ' . ($pIdx + 1)) ?>">
+                                                            </figure>
+                                                        <?php endforeach; ?>
+                                                    </div>
+                                                    <?php if (count($dialogPhotos) > 1): ?>
+                                                        <button type="button" class="pr-carousel-btn pr-carousel-btn--prev" data-carousel-prev aria-label="Previous photo">
+                                                            <?= pr_icon('chevron-left', 'pr-icon pr-icon--sm') ?>
+                                                        </button>
+                                                        <button type="button" class="pr-carousel-btn pr-carousel-btn--next" data-carousel-next aria-label="Next photo">
+                                                            <?= pr_icon('chevron-right', 'pr-icon pr-icon--sm') ?>
+                                                        </button>
+                                                        <span class="pr-carousel-counter" data-carousel-counter>1 / <?= count($dialogPhotos) ?></span>
+                                                        <div class="pr-carousel-dots" role="tablist" aria-label="Court photos">
+                                                            <?php foreach ($dialogPhotos as $pIdx => $_): ?>
+                                                                <button type="button" class="pr-carousel-dot" data-carousel-dot="<?= $pIdx ?>" aria-selected="<?= $pIdx === 0 ? 'true' : 'false' ?>" aria-label="Show photo <?= $pIdx + 1 ?>"></button>
+                                                            <?php endforeach; ?>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
                                         <div class="pr-modal-grid">
                                             <div class="pr-modal-box">
                                                 <span class="pr-modal-box-title">Court Info</span>
@@ -2417,8 +2455,7 @@ if ($view === 'courts' && $mode === 'add') {
         });
 
         // Court form: live pricing/deposit calculator + progressive disclosure for disable conflict handling
-        const courtForm = document.querySelector('[data-court-form]');
-        if (courtForm) {
+        document.querySelectorAll('[data-court-form]').forEach((courtForm) => {
             const rateInput = courtForm.querySelector('[data-rate-input]');
             const depInput = courtForm.querySelector('[data-deposit-input]');
             const pRate = courtForm.querySelector('[data-preview-rate]');
@@ -2450,6 +2487,161 @@ if ($view === 'courts' && $mode === 'add') {
             rateInput?.addEventListener('input', updatePricingPreview);
             depInput?.addEventListener('input', updatePricingPreview);
 
+            const photoBox = courtForm.querySelector('[data-court-photo-box]');
+            const photoInput = courtForm.querySelector('[data-court-photo-input]');
+            const photoGrid = courtForm.querySelector('[data-court-photo-grid]');
+            const photoClear = courtForm.querySelector('[data-court-photo-clear]');
+            const photoNote = courtForm.querySelector('[data-court-photo-note]');
+            const photoCount = courtForm.querySelector('[data-court-photo-count]');
+            const removedInputsWrap = courtForm.querySelector('[data-removed-photo-inputs]');
+            if (photoBox && photoInput && photoGrid) {
+                const maxPhotos = parseInt(photoBox.getAttribute('data-max-photos') || '6', 10);
+                const defaultNote = photoNote ? photoNote.textContent : '';
+                const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+                let queuedFiles = [];
+                let previewUrls = [];
+                const removedIds = new Set();
+
+                const activeExistingCount = () =>
+                    photoGrid.querySelectorAll('[data-existing-photo-tile]:not(.is-removed)').length;
+
+                const syncInputFiles = () => {
+                    if (typeof DataTransfer === 'undefined') return;
+                    const dt = new DataTransfer();
+                    queuedFiles.forEach((f) => dt.items.add(f));
+                    photoInput.files = dt.files;
+                };
+
+                const renderGalleryState = (noteOverride = null) => {
+                    previewUrls.forEach((u) => URL.revokeObjectURL(u));
+                    previewUrls = [];
+                    photoGrid.querySelectorAll('[data-new-photo-tile]').forEach((el) => el.remove());
+
+                    queuedFiles.forEach((file, idx) => {
+                        const url = URL.createObjectURL(file);
+                        previewUrls.push(url);
+                        const tile = document.createElement('div');
+                        tile.className = 'pr-photo-tile';
+                        tile.setAttribute('data-new-photo-tile', String(idx));
+                        const img = document.createElement('img');
+                        img.src = url;
+                        img.alt = file.name;
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'pr-photo-tile-remove';
+                        btn.title = 'Remove photo';
+                        btn.setAttribute('aria-label', `Remove ${file.name}`);
+                        btn.textContent = '×';
+                        btn.addEventListener('click', () => {
+                            queuedFiles.splice(idx, 1);
+                            syncInputFiles();
+                            renderGalleryState();
+                        });
+                        tile.append(img, btn);
+                        if (activeExistingCount() === 0 && idx === 0) {
+                            const badge = document.createElement('span');
+                            badge.className = 'pr-photo-tile-badge';
+                            badge.textContent = 'Cover';
+                            tile.appendChild(badge);
+                        }
+                        photoGrid.appendChild(tile);
+                    });
+
+                    if (removedInputsWrap) {
+                        removedInputsWrap.textContent = '';
+                        removedIds.forEach((id) => {
+                            const hidden = document.createElement('input');
+                            hidden.type = 'hidden';
+                            hidden.name = 'remove_photo_ids[]';
+                            hidden.value = String(id);
+                            removedInputsWrap.appendChild(hidden);
+                        });
+                    }
+
+                    const totalCount = activeExistingCount() + queuedFiles.length;
+                    photoGrid.hidden = photoGrid.children.length === 0;
+                    if (photoCount) photoCount.textContent = `${totalCount} / ${maxPhotos} photos`;
+                    if (photoClear) photoClear.hidden = queuedFiles.length === 0;
+                    if (photoNote) photoNote.textContent = noteOverride || defaultNote;
+                };
+
+                photoGrid.querySelectorAll('[data-toggle-remove-photo]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-toggle-remove-photo');
+                        const tile = btn.closest('[data-existing-photo-tile]');
+                        if (!id || !tile) return;
+                        if (removedIds.has(id)) {
+                            if (activeExistingCount() + queuedFiles.length >= maxPhotos) {
+                                if (photoNote) photoNote.textContent = `Maximum of ${maxPhotos} photos reached. Remove one first.`;
+                                return;
+                            }
+                            removedIds.delete(id);
+                            tile.classList.remove('is-removed');
+                            btn.textContent = '×';
+                            btn.title = 'Remove photo';
+                        } else {
+                            removedIds.add(id);
+                            tile.classList.add('is-removed');
+                            btn.textContent = 'Undo';
+                            btn.title = 'Keep photo';
+                        }
+                        renderGalleryState();
+                    });
+                });
+
+                photoInput.addEventListener('change', () => {
+                    const incoming = Array.from(photoInput.files || []);
+                    if (!incoming.length) return;
+                    let warning = null;
+                    for (const file of incoming) {
+                        if (activeExistingCount() + queuedFiles.length >= maxPhotos) {
+                            warning = `Only up to ${maxPhotos} photos are allowed per court.`;
+                            break;
+                        }
+                        if (file.type && !allowed.includes(file.type)) {
+                            warning = 'Some files were skipped. Use JPG, PNG, or WebP only.';
+                            continue;
+                        }
+                        if (file.size > 5 * 1024 * 1024) {
+                            warning = 'Some files were skipped. Max size is 5 MB per photo.';
+                            continue;
+                        }
+                        queuedFiles.push(file);
+                    }
+                    syncInputFiles();
+                    renderGalleryState(warning);
+                });
+
+                photoClear?.addEventListener('click', () => {
+                    queuedFiles = [];
+                    syncInputFiles();
+                    renderGalleryState();
+                });
+            }
+
+            document.querySelectorAll('[data-carousel]').forEach((carousel) => {
+                if (carousel.dataset.carouselBound === '1') return;
+                carousel.dataset.carouselBound = '1';
+                const track = carousel.querySelector('[data-carousel-track]');
+                const slides = track ? Array.from(track.children) : [];
+                if (slides.length <= 1) return;
+                let index = 0;
+                const counter = carousel.querySelector('[data-carousel-counter]');
+                const dots = Array.from(carousel.querySelectorAll('[data-carousel-dot]'));
+                const thumbs = Array.from(carousel.querySelectorAll('[data-carousel-thumb]'));
+                const goTo = (next) => {
+                    index = (next + slides.length) % slides.length;
+                    track.style.transform = `translateX(-${index * 100}%)`;
+                    if (counter) counter.textContent = `${index + 1} / ${slides.length}`;
+                    dots.forEach((d, i) => d.setAttribute('aria-selected', String(i === index)));
+                    thumbs.forEach((t, i) => t.setAttribute('aria-selected', String(i === index)));
+                };
+                carousel.querySelector('[data-carousel-prev]')?.addEventListener('click', () => goTo(index - 1));
+                carousel.querySelector('[data-carousel-next]')?.addEventListener('click', () => goTo(index + 1));
+                dots.forEach((d, i) => d.addEventListener('click', () => goTo(i)));
+                thumbs.forEach((t, i) => t.addEventListener('click', () => goTo(i)));
+            });
+
             const statusSelect = courtForm.querySelector('[data-court-status-select]');
             const disablePanel = courtForm.querySelector('[data-disable-panel]');
             const disableMode = courtForm.querySelector('[data-disable-mode]');
@@ -2470,7 +2662,7 @@ if ($view === 'courts' && $mode === 'add') {
                 });
                 syncDisablePanel();
             }
-        }
+        });
 
         // Schedule Studio: segmented tabs, live in-modal court switcher, weekly switches/quick-fill, and special date sync
         const studio = document.querySelector('[data-schedule-studio]');

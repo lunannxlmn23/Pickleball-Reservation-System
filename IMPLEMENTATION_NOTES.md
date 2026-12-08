@@ -71,7 +71,7 @@ After reconciliation, set `PICKLERESERVE_PRIVATE_STORAGE` to a restricted path o
 No payment gateway is configured. The implementation keeps the existing manual verification workflow and does not fake successful payments. A provider adapter and validated idempotent webhook still need to be selected and configured before automatic payment confirmation or automated refunds can be offered.
 # PickleReserve v3 setup
 
-Serve only the `public/` directory. Run `php -S 127.0.0.1:8000 -t public` from the project root for local review. PHP modules load `config/database.php` by filesystem path. See the [project layout](README.md).
+Serve only the `public/` directory. On Windows, run `serve.cmd` from the project root for local review; it works when PowerShell script execution is disabled. It checks Fileinfo and enables it for the PHP worker, then sets the upload limits and private-storage path. A bare `php -S` command does not apply these required settings. PHP modules load `config/database.php` by filesystem path. See the [project layout](README.md).
 
 Use PHP with `mysqli`, `mbstring`, and `fileinfo`, plus MySQL 8.0. Configure the application database account on the target deployment. Use a separate application copy and configuration for local validation. Keep `PICKLERESERVE_PRIVATE_STORAGE` on an absolute, writable path outside the web root. Set PHP upload limits to permit 5 MB per file and enough room for the two-file Owner application and multipart overhead. For example, use `upload_max_filesize=5M` and `post_max_size=12M`.
 

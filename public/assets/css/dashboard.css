@@ -2279,6 +2279,76 @@ dialog.pr-dialog::backdrop {
     font-variant-numeric: tabular-nums;
 }
 
+/* Court Photo Upload & Live Preview */
+.pr-photo-upload {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    border-radius: var(--pr-radius-md);
+    border: 1.5px dashed var(--pr-border-strong);
+    background: var(--pr-surface-subtle);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pr-photo-upload:hover {
+    border-color: var(--pr-forest);
+    background: #F4F9F6;
+}
+
+.pr-photo-preview {
+    width: 88px;
+    height: 62px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex: 0 0 88px;
+    background: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    display: grid;
+    place-items: center;
+    color: var(--pr-muted);
+}
+
+.pr-photo-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.pr-photo-upload-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.pr-photo-upload-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.pr-photo-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.pr-cell-thumb {
+    width: 44px;
+    height: 32px;
+    border-radius: 6px;
+    object-fit: cover;
+    border: 1px solid var(--pr-border);
+    flex: 0 0 44px;
+    display: block;
+}
+
 /* Weekly Schedule At-a-Glance Strip */
 .pr-week-summary-card {
     background: var(--pr-surface);
@@ -2697,8 +2767,8 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 
 .pr-slot-columns {
     display: grid;
-    grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr);
-    gap: 20px;
+    grid-template-columns: minmax(270px, 4fr) minmax(0, 8fr);
+    gap: 16px;
     align-items: start;
 }
 
@@ -2768,12 +2838,18 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
+    margin-bottom: 10px;
 }
 
 .pr-calendar-nav-btns {
     display: inline-flex;
-    gap: 6px;
+    gap: 5px;
+}
+
+.pr-date-card,
+.pr-slots-card {
+    padding: 16px 18px;
 }
 
 .pr-calendar {
@@ -2784,63 +2860,94 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 }
 
 .pr-calendar-dow {
-    padding: 6px 0;
-    font-size: 11px;
+    padding: 4px 0;
+    font-size: 10.5px;
     font-weight: 700;
     color: var(--pr-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .pr-calendar a {
-    min-height: 44px;
+    min-height: 36px;
+    padding: 3px 2px;
     border-radius: 8px;
+    border: 1px solid transparent;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     color: var(--pr-ink);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
-    transition: background-color 0.15s ease;
+    line-height: 1.15;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pr-calendar a[data-has-slots="1"] {
+    background: #F1F8F4;
+    border-color: #D7EAE0;
+    color: var(--pr-forest);
+}
+
+.pr-calendar a[data-has-slots="0"] {
+    color: #9AA6A0;
+    font-weight: 500;
 }
 
 .pr-calendar a:hover {
-    background: var(--pr-surface-subtle);
+    background: #E6F2EC;
+    border-color: var(--pr-forest);
 }
 
 .pr-calendar a small {
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--pr-muted);
+    font-size: 9.5px;
+    font-weight: 600;
+    color: inherit;
+    opacity: 0.78;
 }
 
 .pr-calendar a[aria-current="date"] {
     background: var(--pr-sidebar-bg);
+    border-color: var(--pr-sidebar-bg);
     color: #FFFFFF;
 }
 
 .pr-calendar a[aria-current="date"] small {
     color: #C7E8C2;
+    opacity: 1;
 }
 
 .pr-hours-strip {
-    margin-top: 16px;
-    padding: 11px 14px;
+    margin-top: 12px;
+    padding: 8px 11px;
     border-radius: var(--pr-radius-md);
     background: var(--pr-surface-subtle);
     border: 1px solid var(--pr-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    font-size: 12.5px;
+    gap: 8px;
+    font-size: 12px;
     color: var(--pr-ink-secondary);
+}
+
+.pr-slots-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--pr-border);
 }
 
 .pr-slot-legend {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
-    font-size: 11.5px;
+    gap: 10px;
+    font-size: 11px;
     color: var(--pr-muted);
 }
 
@@ -2851,8 +2958,8 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 }
 
 .pr-legend-dot i {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 3px;
     display: inline-block;
 }
@@ -2860,15 +2967,19 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 .pr-slot-group {
     border: 0;
     padding: 0;
-    margin: 0 0 18px;
+    margin: 0 0 12px;
+}
+
+.pr-slot-group:last-of-type {
+    margin-bottom: 0;
 }
 
 .pr-slot-group legend {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 10px;
-    font-size: 11.5px;
+    margin-bottom: 7px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -2877,8 +2988,20 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 
 .pr-slot-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+@media (max-width: 960px) {
+    .pr-slot-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 460px) {
+    .pr-slot-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .pr-slot-tile {
@@ -2886,14 +3009,14 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    min-height: 58px;
-    padding: 12px 14px;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 11px;
     border: 1px solid var(--pr-border);
-    border-radius: 10px;
-    background: var(--pr-surface-subtle);
+    border-radius: 9px;
+    background: #FFFFFF;
     cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 
 .pr-slot-tile input {
@@ -2904,29 +3027,27 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 
 .pr-slot-tile:hover:not(:has(:disabled)) {
     border-color: var(--pr-forest);
-    background: #FFFFFF;
+    background: #F4F9F6;
+    transform: translateY(-1px);
 }
 
 .pr-slot-tile strong {
     display: block;
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
 }
 
-.pr-slot-tile small {
-    display: block;
-    font-size: 11.5px;
+.pr-slot-tile .pr-slot-state-icon {
     color: var(--pr-muted);
+    display: inline-flex;
+    flex: 0 0 auto;
 }
 
 .pr-slot-tile:has(:checked) {
     background: var(--pr-sidebar-bg);
     border-color: var(--pr-sidebar-bg);
     color: #FFFFFF;
-}
-
-.pr-slot-tile:has(:checked) small {
-    color: var(--pr-lime);
 }
 
 .pr-slot-tile:has(:checked) .pr-slot-state-icon {
@@ -2944,21 +3065,19 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     text-decoration: line-through;
 }
 
-/* Sticky Selection Footer Bar (Screenshots 3 & 4) */
+/* Current Selection Summary Bar (static — stays below slots, does not float on scroll) */
 .pr-sticky-bar {
-    position: sticky;
-    bottom: 12px;
-    z-index: 15;
-    margin-top: 20px;
-    padding: 14px 20px;
+    position: static;
+    margin-top: 16px;
+    padding: 13px 18px;
     border: 1px solid var(--pr-border);
     border-radius: var(--pr-radius-lg);
     background: var(--pr-surface);
-    box-shadow: var(--pr-shadow-md);
+    box-shadow: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
 }
 
@@ -3832,4 +3951,397 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     width: 100%;
     min-height: 44px;
     justify-content: space-between;
+}
+
+/* ==========================================================================
+   Multi-Photo Court Uploader (Owner)
+   ========================================================================== */
+
+.pr-photo-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px dashed var(--pr-border-strong);
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-surface-subtle);
+}
+
+.pr-photo-gallery-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.pr-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+@media (max-width: 560px) {
+    .pr-photo-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.pr-photo-tile {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--pr-border);
+    background: #FFFFFF;
+}
+
+.pr-photo-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.pr-photo-tile.is-removed img {
+    opacity: 0.3;
+    filter: grayscale(1);
+}
+
+.pr-photo-tile-badge {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(11, 48, 34, 0.84);
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.pr-photo-tile-remove {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 0;
+    background: rgba(15, 23, 20, 0.72);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 0.15s ease;
+}
+
+.pr-photo-tile-remove:hover {
+    background: #B42318;
+}
+
+.pr-photo-tile.is-removed .pr-photo-tile-remove {
+    background: var(--pr-forest);
+    width: auto;
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* ==========================================================================
+   Court Photo Carousel (Player Select Date & Time, Available Courts, Owner)
+   ========================================================================== */
+
+.pr-court-showcase {
+    background: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-lg);
+    padding: 16px;
+    margin-bottom: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: stretch;
+}
+
+@media (max-width: 860px) {
+    .pr-court-showcase {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+    }
+}
+
+.pr-court-showcase-info {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 2px 2px 2px 0;
+}
+
+.pr-court-showcase-header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pr-court-showcase-title {
+    font-size: 20px;
+    line-height: 1.25;
+    margin: 0;
+    letter-spacing: -0.015em;
+}
+
+.pr-court-showcase-highlights {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #F3F8F5 0%, #F9FBFA 100%);
+    border: 1px solid #DCEAE2;
+}
+
+.pr-court-rate-box {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.pr-court-rate-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--pr-muted);
+}
+
+.pr-court-rate-value {
+    font-family: var(--pr-font-display);
+    font-size: 21px;
+    color: var(--pr-sidebar-bg);
+    font-variant-numeric: tabular-nums;
+}
+
+.pr-court-rate-value small {
+    font-family: var(--pr-font-sans);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--pr-muted);
+}
+
+.pr-court-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.pr-court-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid #DAE6DF;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-court-chip .pr-icon {
+    color: var(--pr-forest);
+}
+
+.pr-court-showcase-desc {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-court-showcase-foot {
+    margin-top: auto;
+    padding-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pr-carousel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.pr-carousel-viewport {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--pr-border);
+    background: #E8EEEC;
+}
+
+.pr-carousel--hero .pr-carousel-viewport {
+    aspect-ratio: 16 / 9.5;
+    max-height: 268px;
+}
+
+.pr-carousel--card .pr-carousel-viewport {
+    aspect-ratio: 2.5 / 1;
+    border-radius: 10px;
+    border: 0;
+}
+
+.pr-carousel--modal .pr-carousel-viewport {
+    aspect-ratio: 16 / 9;
+    max-height: 230px;
+}
+
+.pr-carousel-track {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pr-carousel-slide {
+    flex: 0 0 100%;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    position: relative;
+}
+
+.pr-carousel-slide img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.pr-carousel-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    background: rgba(11, 48, 34, 0.72);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    backdrop-filter: blur(4px);
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.pr-carousel-btn:hover {
+    background: rgba(11, 48, 34, 0.92);
+}
+
+.pr-carousel-btn--prev {
+    left: 10px;
+}
+
+.pr-carousel-btn--next {
+    right: 10px;
+}
+
+.pr-carousel--card .pr-carousel-btn {
+    width: 28px;
+    height: 28px;
+}
+
+.pr-carousel-counter {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 2;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(11, 48, 34, 0.78);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    backdrop-filter: blur(4px);
+}
+
+.pr-carousel-dots {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(11, 48, 34, 0.56);
+    backdrop-filter: blur(4px);
+}
+
+.pr-carousel-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    border: 0;
+    padding: 0;
+    background: rgba(255, 255, 255, 0.48);
+    cursor: pointer;
+    transition: width 0.18s ease, background-color 0.18s ease;
+}
+
+.pr-carousel-dot[aria-selected="true"] {
+    width: 18px;
+    background: #FFFFFF;
+}
+
+.pr-carousel-thumbs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+}
+
+.pr-carousel-thumb {
+    flex: 0 0 74px;
+    height: 48px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    padding: 0;
+    background: #E8EEEC;
+    cursor: pointer;
+    opacity: 0.7;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.pr-carousel-thumb:hover {
+    opacity: 0.95;
+}
+
+.pr-carousel-thumb[aria-selected="true"] {
+    border-color: var(--pr-forest);
+    opacity: 1;
+}
+
+.pr-carousel-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
 }

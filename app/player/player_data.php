@@ -68,7 +68,7 @@ function playerSchemaCapabilities(mysqli $db): array
     $rows = $db->query("SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
-            AND TABLE_NAME IN ('reservations', 'courts', 'court_schedules', 'platform_settings', 'disputes',
+            AND TABLE_NAME IN ('reservations', 'courts', 'court_photos', 'court_schedules', 'platform_settings', 'disputes',
                 'facility_payment_instructions', 'player_notification_preferences', 'reservation_reviews', 'review_reports')")->fetch_all(MYSQLI_ASSOC);
     $columns = [];
     foreach ($rows as $row) {
@@ -156,6 +156,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
     $start = $day->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     $end = ($through ?? $day->modify('+1 day'))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     $depositColumn = playerHasColumn($schema, 'courts', 'deposit_percent') ? 'c.deposit_percent' : 'NULL';
+    $photoColumn = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
     $calendar = playerCalendarCondition($schema);
     $holdExpiry = playerHasColumn($schema, 'reservations', 'hold_expires_at')
         ? "(r.reservation_status <> 'Held' OR r.hold_expires_at IS NULL OR r.hold_expires_at > UTC_TIMESTAMP())"
@@ -168,7 +169,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
     }
     $dateRange = $allUpcoming ? 's.start_time >= ?' : 's.start_time >= ? AND s.start_time < ?';
     $sql = "SELECT f.facility_id, f.facility_name, f.address, f.description, f.facility_type, b.barangay_name,
-            c.court_id, c.court_name, c.hourly_rate, $depositColumn AS deposit_percent,
+            c.court_id, c.court_name, c.hourly_rate, $depositColumn AS deposit_percent, $photoColumn AS photo_path,
             s.schedule_id, s.start_time, s.end_time
         FROM facilities f
         JOIN barangays b ON b.barangay_id = f.barangay_id
@@ -215,11 +216,12 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
     $depositPercent = playerHasColumn($schema, 'reservations', 'deposit_percent_snapshot') ? 'r.deposit_percent_snapshot' : 'NULL';
     $policy = playerHasColumn($schema, 'reservations', 'cancellation_policy_snapshot') ? 'r.cancellation_policy_snapshot' : 'NULL';
     $rejection = playerHasColumn($schema, 'reservations', 'rejection_reason') ? 'r.rejection_reason' : 'NULL';
+    $photoColumn = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
     return $db->execute_query("SELECT r.reservation_id, r.booking_reference, r.reservation_status,
             $agreedAmount AS agreed_amount, $depositAmount AS deposit_amount_snapshot, $holdExpires AS hold_expires_at,
             $depositPercent AS deposit_percent_snapshot, $policy AS cancellation_policy_snapshot,
             $rejection AS rejection_reason, r.cancellation_reason,
-            f.facility_name, f.facility_id, f.address, f.facility_type, f.description, c.court_name, s.start_time, s.end_time,
+            f.facility_name, f.facility_id, f.address, f.facility_type, f.description, c.court_name, $photoColumn AS photo_path, s.start_time, s.end_time,
             p.payment_status, p.amount AS recorded_payment, p.receipt_path IS NOT NULL AS has_receipt, t.check_in
         FROM reservations r
         JOIN court_schedules s ON s.schedule_id = r.schedule_id
@@ -231,4 +233,25 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
             AND (? IS NULL OR r.reservation_id=?)
         ORDER BY s.start_time DESC, r.reservation_id DESC LIMIT ? OFFSET ?",
         [$player, $search, $status, $status, $id, $id, $limit, $offset])->fetch_all(MYSQLI_ASSOC);
+}
+
+function playerCourtPhotosByCourt(mysqli $db, array $courtIds, array $schema): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $courtIds), static fn (int $id): bool => $id > 0)));
+    if (!$ids || !playerHasColumn($schema, 'court_photos', 'photo_path')) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $rows = $db->execute_query(
+        "SELECT photo_id, court_id, photo_path, caption, sort_order
+         FROM court_photos
+         WHERE court_id IN ($placeholders)
+         ORDER BY court_id, sort_order, photo_id",
+        $ids
+    )->fetch_all(MYSQLI_ASSOC);
+    $grouped = [];
+    foreach ($rows as $row) {
+        $grouped[(int) $row['court_id']][] = $row;
+    }
+    return $grouped;
 }

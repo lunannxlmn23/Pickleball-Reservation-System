@@ -91,9 +91,64 @@ function ownerFacilities(mysqli $db, int $ownerId): array
         ORDER BY f.facility_name, f.facility_id", [$ownerId]);
 }
 
+function ownerHasCourtPhotoColumn(mysqli $db): bool
+{
+    static $cache = [];
+    $key = spl_object_id($db);
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    try {
+        $rows = ownerRows($db, "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'courts' AND COLUMN_NAME = 'photo_path'", []);
+        return $cache[$key] = !empty($rows);
+    } catch (Throwable) {
+        return $cache[$key] = false;
+    }
+}
+
+function ownerHasCourtPhotosTable(mysqli $db): bool
+{
+    static $cache = [];
+    $key = spl_object_id($db);
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    try {
+        $rows = ownerRows($db, "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'court_photos' AND COLUMN_NAME = 'photo_path'", []);
+        return $cache[$key] = !empty($rows);
+    } catch (Throwable) {
+        return $cache[$key] = false;
+    }
+}
+
+function ownerCourtPhotosByCourt(mysqli $db, array $courtIds): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $courtIds), static fn (int $id): bool => $id > 0)));
+    if (!$ids || !ownerHasCourtPhotosTable($db)) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $rows = ownerRows(
+        $db,
+        "SELECT photo_id, court_id, photo_path, caption, sort_order
+         FROM court_photos
+         WHERE court_id IN ($placeholders)
+         ORDER BY court_id, sort_order, photo_id",
+        $ids
+    );
+    $grouped = [];
+    foreach ($rows as $row) {
+        $grouped[(int) $row['court_id']][] = $row;
+    }
+    return $grouped;
+}
+
 function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
 {
-    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status, c.deposit_percent
+    $photoCol = ownerHasCourtPhotoColumn($db) ? 'c.photo_path' : 'NULL AS photo_path';
+    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status, c.deposit_percent, $photoCol
         FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'
         ORDER BY c.court_name, c.court_id", [$ownerId, $facilityId]);
@@ -117,7 +172,8 @@ function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, s
         $from .= ' AND f.facility_type=?';
         $values[] = $type;
     }
-    return ownerPage($db,$from,'c.court_id,c.court_name,c.court_status,c.hourly_rate,c.deposit_percent',
+    $photoCol = ownerHasCourtPhotoColumn($db) ? 'c.photo_path' : 'NULL AS photo_path';
+    return ownerPage($db,$from,"c.court_id,c.court_name,c.court_status,c.hourly_rate,c.deposit_percent,$photoCol",
         'c.court_name,c.court_id',$values,$page);
 }
 

@@ -132,7 +132,8 @@ function ownerCourtForm(
     ?string $cancelHref = null,
     ?array $setupApplication = null,
     array $barangays = [],
-    bool $inModal = false
+    bool $inModal = false,
+    array $existingPhotos = []
 ): void {
     [$minimum, $maximum] = $depositBounds;
     $isFirstSetup = $setupApplication !== null && $facilityId === 0;
@@ -143,8 +144,13 @@ function ownerCourtForm(
     $depositAmount = $initialDeposit !== null ? round($initialRate * $initialDeposit / 100, 2) : null;
     $balanceAmount = $depositAmount !== null ? max(0, round($initialRate - $depositAmount, 2)) : null;
     $stepOffset = $isFirstSetup ? 1 : 0;
+    if (!$existingPhotos && is_string($court['photo_path'] ?? null) && $court['photo_path'] !== '') {
+        $existingPhotos = [['photo_id' => 0, 'photo_path' => $court['photo_path']]];
+    }
+    static $photoFormSeq = 0;
+    $photoInputId = 'court-photo-input-' . (++$photoFormSeq);
     ?>
-    <form method="post" action="actions.php" class="pr-form-stack" data-owner-action data-court-form data-initial-status="<?= ownerEscape($initialStatus) ?>">
+    <form method="post" action="actions.php" enctype="multipart/form-data" class="pr-form-stack" data-owner-action data-court-form data-initial-status="<?= ownerEscape($initialStatus) ?>">
         <?php if ($isFirstSetup): ?>
             <input type="hidden" name="csrf_token" value="<?= ownerEscape($_SESSION['csrf_token']) ?>">
             <input type="hidden" name="action" value="create_first_court">
@@ -206,6 +212,38 @@ function ownerCourtForm(
                         <?php endforeach; ?>
                     </select>
                 </label>
+            </div>
+            <div class="pr-field">
+                <span>Court Photos <small style="color:var(--pr-muted);font-weight:400;">(Optional · Up to 6)</small></span>
+                <div class="pr-photo-gallery" data-court-photo-box data-max-photos="6">
+                    <div class="pr-photo-gallery-head">
+                        <div class="pr-photo-upload-actions">
+                            <input class="pr-photo-file-input" id="<?= ownerEscape($photoInputId) ?>" type="file" name="court_photos[]" accept="image/jpeg,image/png,image/webp" multiple data-court-photo-input>
+                            <label class="pr-btn pr-btn--secondary pr-btn--sm" for="<?= ownerEscape($photoInputId) ?>">
+                                <?= pr_icon('upload', 'pr-icon pr-icon--sm') ?>
+                                <span>Add Photos</span>
+                            </label>
+                            <button type="button" class="pr-btn pr-btn--ghost pr-btn--sm" data-court-photo-clear hidden>Clear New</button>
+                        </div>
+                        <span class="pr-small" data-court-photo-count style="margin:0;font-weight:600;"><?= count($existingPhotos) ?> / 6 photos</span>
+                    </div>
+                    <p class="pr-small" data-court-photo-note style="margin:0;">Show the court, amenities, and what you offer · JPG, PNG, or WebP (Max 5 MB each)</p>
+                    <div class="pr-photo-grid" data-court-photo-grid<?= $existingPhotos ? '' : ' hidden' ?>>
+                        <?php foreach ($existingPhotos as $idx => $photo): ?>
+                            <?php $pid = (int) ($photo['photo_id'] ?? 0); ?>
+                            <div class="pr-photo-tile" data-existing-photo-tile="<?= $pid ?>">
+                                <img src="../<?= ownerEscape((string) $photo['photo_path']) ?>" alt="<?= ownerEscape(($court['court_name'] ?? 'Court') . ' photo ' . ($idx + 1)) ?>">
+                                <?php if ($idx === 0): ?>
+                                    <span class="pr-photo-tile-badge">Cover</span>
+                                <?php endif; ?>
+                                <?php if ($isEdit && $pid > 0): ?>
+                                    <button type="button" class="pr-photo-tile-remove" data-toggle-remove-photo="<?= $pid ?>" title="Remove photo" aria-label="Remove photo <?= $idx + 1 ?>">×</button>
+                                <?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <div data-removed-photo-inputs></div>
+                </div>
             </div>
         </div>
 

@@ -76,3 +76,49 @@ document.querySelector('[data-password-toggle]')?.addEventListener('change', eve
         input.type = event.target.checked ? 'text' : 'password';
     });
 });
+
+document.querySelectorAll('[data-carousel]').forEach(carousel => {
+    const track = carousel.querySelector('[data-carousel-track]');
+    const slides = track ? Array.from(track.children) : [];
+    if (slides.length <= 1) return;
+    let index = 0;
+    const counter = carousel.querySelector('[data-carousel-counter]');
+    const dots = Array.from(carousel.querySelectorAll('[data-carousel-dot]'));
+    const thumbs = Array.from(carousel.querySelectorAll('[data-carousel-thumb]'));
+
+    const goTo = next => {
+        index = (next + slides.length) % slides.length;
+        track.style.transform = `translateX(-${index * 100}%)`;
+        if (counter) counter.textContent = `${index + 1} / ${slides.length}`;
+        dots.forEach((d, i) => d.setAttribute('aria-selected', String(i === index)));
+        thumbs.forEach((t, i) => t.setAttribute('aria-selected', String(i === index)));
+    };
+
+    carousel.querySelector('[data-carousel-prev]')?.addEventListener('click', () => goTo(index - 1));
+    carousel.querySelector('[data-carousel-next]')?.addEventListener('click', () => goTo(index + 1));
+    dots.forEach((d, i) => d.addEventListener('click', () => goTo(i)));
+    thumbs.forEach((t, i) => t.addEventListener('click', () => goTo(i)));
+
+    carousel.addEventListener('keydown', event => {
+        if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            goTo(index - 1);
+        } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            goTo(index + 1);
+        }
+    });
+
+    let touchStartX = null;
+    const viewport = carousel.querySelector('.pr-carousel-viewport');
+    viewport?.addEventListener('touchstart', event => {
+        touchStartX = event.touches[0]?.clientX ?? null;
+    }, { passive: true });
+    viewport?.addEventListener('touchend', event => {
+        if (touchStartX === null) return;
+        const endX = event.changedTouches[0]?.clientX ?? touchStartX;
+        const diff = touchStartX - endX;
+        touchStartX = null;
+        if (Math.abs(diff) > 36) goTo(diff > 0 ? index + 1 : index - 1);
+    }, { passive: true });
+});

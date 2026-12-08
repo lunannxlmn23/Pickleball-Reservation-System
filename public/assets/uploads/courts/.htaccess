@@ -1,0 +1,5 @@
+# Prevent script execution inside uploaded court photos directory
+Options -Indexes -ExecCGI
+<FilesMatch "\.(?i:php|phtml|phar|pl|py|jsp|asp|sh|cgi)$">
+    Require all denied
+</FilesMatch>

@@ -114,6 +114,188 @@ function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
     return $result;
 }
 
+const OWNER_MAX_COURT_PHOTOS = 6;
+
+function ownerCollectCourtPhotoUploads(): array
+{
+    $uploads = [];
+    if (isset($_FILES['court_photos']) && is_array($_FILES['court_photos'])) {
+        $bundle = $_FILES['court_photos'];
+        if (is_array($bundle['error'] ?? null)) {
+            $count = count($bundle['error']);
+            for ($i = 0; $i < $count; ++$i) {
+                $err = $bundle['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+                if ($err === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                $uploads[] = [
+                    'name' => $bundle['name'][$i] ?? '',
+                    'type' => $bundle['type'][$i] ?? '',
+                    'tmp_name' => $bundle['tmp_name'][$i] ?? '',
+                    'error' => $err,
+                    'size' => $bundle['size'][$i] ?? 0,
+                ];
+            }
+        } elseif (($bundle['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $uploads[] = $bundle;
+        }
+    }
+    if (isset($_FILES['court_photo']) && is_array($_FILES['court_photo'])) {
+        $single = $_FILES['court_photo'];
+        if (($single['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $uploads[] = $single;
+        }
+    }
+    return $uploads;
+}
+
+function ownerStoreSingleCourtPhotoFile(int $courtId, array $file): string
+{
+    if (!is_int($file['error'] ?? null) || $file['error'] !== UPLOAD_ERR_OK) {
+        if (($file['error'] ?? null) === UPLOAD_ERR_INI_SIZE || ($file['error'] ?? null) === UPLOAD_ERR_FORM_SIZE) {
+            throw new OwnerError('Each court photo must be 5 MB or smaller.', 400);
+        }
+        throw new OwnerError('Court photo upload failed. Please choose valid images and try again.', 400);
+    }
+    $tmp = $file['tmp_name'] ?? '';
+    $size = (int) ($file['size'] ?? 0);
+    if (!is_string($tmp) || $tmp === '' || !is_uploaded_file($tmp)) {
+        throw new OwnerError('Invalid court photo upload.', 400);
+    }
+    if ($size <= 0 || $size > 5 * 1024 * 1024) {
+        throw new OwnerError('Each court photo must be between 1 byte and 5 MB.', 400);
+    }
+    $mime = null;
+    if (class_exists('finfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $detected = $finfo->file($tmp);
+        if (is_string($detected)) {
+            $mime = $detected;
+        }
+    }
+    if ($mime === null) {
+        $imgInfo = @getimagesize($tmp);
+        $mime = is_array($imgInfo) && isset($imgInfo['mime']) ? (string) $imgInfo['mime'] : '';
+    }
+    $extMap = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($extMap[$mime])) {
+        throw new OwnerError('Upload JPG, PNG, or WebP court photos only.', 400);
+    }
+    $dir = __DIR__ . '/../../public/assets/uploads/courts';
+    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+        throw new OwnerError('Could not prepare court photo storage.', 500);
+    }
+    $filename = sprintf('court_%d_%s.%s', $courtId, bin2hex(random_bytes(8)), $extMap[$mime]);
+    $destination = $dir . DIRECTORY_SEPARATOR . $filename;
+    if (!move_uploaded_file($tmp, $destination)) {
+        throw new OwnerError('Could not save the uploaded court photo.', 500);
+    }
+    return 'assets/uploads/courts/' . $filename;
+}
+
+function ownerDeleteCourtPhotoFile(?string $relativePath): void
+{
+    if ($relativePath === null || !preg_match('#\Aassets/uploads/courts/court_\d+_[a-f0-9]+\.(jpg|png|webp)\z#', $relativePath)) {
+        return;
+    }
+    $base = realpath(__DIR__ . '/../../public/assets/uploads/courts');
+    $full = realpath(__DIR__ . '/../../public/' . $relativePath);
+    if ($base !== false && $full !== false && str_starts_with($full, rtrim($base, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) && is_file($full)) {
+        @unlink($full);
+    }
+}
+
+function ownerSyncCourtPhotos(mysqli $db, int $courtId, array $uploads, array $removePhotoIds = []): array
+{
+    $hasTable = ownerHasCourtPhotosTable($db);
+    $hasCol = ownerHasCourtPhotoColumn($db);
+    if (($uploads || $removePhotoIds) && !$hasTable && !$hasCol) {
+        throw new OwnerError('Court photo uploads require applying the court photo database update.', 503);
+    }
+    if (!$uploads && !$removePhotoIds) {
+        return [];
+    }
+
+    $storedPaths = [];
+    $filesToDeleteAfter = [];
+    try {
+        if ($hasTable) {
+            $existing = ownerRows(
+                $db,
+                'SELECT photo_id, photo_path, sort_order FROM court_photos WHERE court_id = ? ORDER BY sort_order, photo_id FOR UPDATE',
+                [$courtId]
+            );
+            $removeSet = [];
+            foreach ($removePhotoIds as $rawId) {
+                $pid = ownerInteger($rawId);
+                if ($pid !== null) {
+                    $removeSet[$pid] = true;
+                }
+            }
+            $remaining = [];
+            $toDeleteRows = [];
+            foreach ($existing as $row) {
+                if (isset($removeSet[(int) $row['photo_id']])) {
+                    $toDeleteRows[] = $row;
+                } else {
+                    $remaining[] = $row;
+                }
+            }
+            if (count($remaining) + count($uploads) > OWNER_MAX_COURT_PHOTOS) {
+                throw new OwnerError('You can upload up to ' . OWNER_MAX_COURT_PHOTOS . ' photos per court.', 400);
+            }
+            foreach ($uploads as $file) {
+                $storedPaths[] = ownerStoreSingleCourtPhotoFile($courtId, $file);
+            }
+            foreach ($toDeleteRows as $row) {
+                $db->execute_query('DELETE FROM court_photos WHERE photo_id = ? AND court_id = ?', [(int) $row['photo_id'], $courtId]);
+                $filesToDeleteAfter[] = (string) $row['photo_path'];
+            }
+            $nextOrder = 0;
+            foreach ($remaining as $row) {
+                $nextOrder = max($nextOrder, ((int) $row['sort_order']) + 1);
+            }
+            foreach ($storedPaths as $path) {
+                $db->execute_query(
+                    'INSERT INTO court_photos (court_id, photo_path, sort_order) VALUES (?, ?, ?)',
+                    [$courtId, $path, $nextOrder++]
+                );
+            }
+            if ($hasCol) {
+                $cover = $remaining[0]['photo_path'] ?? ($storedPaths[0] ?? null);
+                $db->execute_query('UPDATE courts SET photo_path = ? WHERE court_id = ?', [$cover, $courtId]);
+            }
+        } else {
+            if (count($uploads) > 1) {
+                throw new OwnerError('Multiple court photos require applying the court gallery database update.', 503);
+            }
+            if ($uploads) {
+                $previous = ownerRows($db, 'SELECT photo_path FROM courts WHERE court_id = ?', [$courtId])[0]['photo_path'] ?? null;
+                $path = ownerStoreSingleCourtPhotoFile($courtId, $uploads[0]);
+                $storedPaths[] = $path;
+                $db->execute_query('UPDATE courts SET photo_path = ? WHERE court_id = ?', [$path, $courtId]);
+                if (is_string($previous) && $previous !== '' && $previous !== $path) {
+                    $filesToDeleteAfter[] = $previous;
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        foreach ($storedPaths as $path) {
+            ownerDeleteCourtPhotoFile($path);
+        }
+        throw $e;
+    }
+
+    foreach ($filesToDeleteAfter as $oldPath) {
+        ownerDeleteCourtPhotoFile($oldPath);
+    }
+    return $storedPaths;
+}
+
 function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): array
 {
     $statusOnly = $action === 'set_court_status';
@@ -133,10 +315,14 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
         if (!in_array($status,['Active','Inactive','Maintenance'],true)) {
             throw new OwnerError('Choose a valid court status.',400);
         }
+        $uploads = ownerCollectCourtPhotoUploads();
         $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate, deposit_percent, court_status) VALUES (?, ?, ?, ?, ?)',
             [$id, $name, $rate, $deposit, $status]);
-        ownerAudit($db, $ownerId, $action, 'court', (int) $db->insert_id,
-            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit, 'status'=>$status]);
+        $newCourtId = (int) $db->insert_id;
+        $storedPhotos = ownerSyncCourtPhotos($db, $newCourtId, $uploads);
+        ownerAudit($db, $ownerId, $action, 'court', $newCourtId,
+            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit, 'status' => $status]
+            + ($storedPhotos ? ['photos_added' => count($storedPhotos)] : []));
         return ['facility' => $id, 'message' => 'Court created.'];
     }
     $changeDeposit = array_key_exists('deposit_percent', $_POST);
@@ -183,13 +369,22 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     if ($changeDeposit) {
         $db->execute_query('UPDATE courts SET deposit_percent = ? WHERE court_id = ?', [$deposit, $id]);
     }
+    $storedPhotos = [];
+    $removePhotoIds = is_array($_POST['remove_photo_ids'] ?? null) ? $_POST['remove_photo_ids'] : [];
+    if (!$statusOnly) {
+        $uploads = ownerCollectCourtPhotoUploads();
+        $storedPhotos = ownerSyncCourtPhotos($db, $id, $uploads, $removePhotoIds);
+    }
     $regenerated = [];
     if ($status === 'Active' && $court['court_status'] !== 'Active') {
         $regenerated = ownerGenerateCalendar($db, array_replace($court, ['court_status' => 'Active']));
     }
     ownerAudit($db, $ownerId, $action, 'court', $id, ['name' => $name, 'hourly_rate' => $rate,
         'previous_status' => $court['court_status'], 'status' => $status, 'disable_mode' => $mode, 'cancelled' => $cancelled,
-        'regenerated' => $regenerated] + ($changeDeposit ? ['deposit_percent' => $deposit] : []));
+        'regenerated' => $regenerated]
+        + ($changeDeposit ? ['deposit_percent' => $deposit] : [])
+        + ($storedPhotos ? ['photos_added' => count($storedPhotos)] : [])
+        + ($removePhotoIds ? ['photos_removed' => count($removePhotoIds)] : []));
     return ['facility' => (int) $court['facility_id'], 'message' => $cancelled
         ? "Court saved. Cancelled $cancelled reservations and flagged any confirmed bookings for full refunds." : 'Court saved.'];
 }

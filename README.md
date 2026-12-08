@@ -25,13 +25,13 @@ config/              Local configuration, outside the web root
 
 ## Local development
 
-Point the web server at the project's **`public/` directory**. On Windows, run the launcher from PowerShell:
+Point the web server at the project's **`public/` directory**. On Windows, run `serve.cmd` from the project folder. This launcher works even when PowerShell script execution is disabled:
 
 ```powershell
-.\serve.ps1
+.\serve.cmd
 ```
 
-Open [PickleReserve](http://localhost:8000/) or [sign in](http://localhost:8000/login.php). The launcher uses the absolute path to `public/` based on the script's location. If a previous development server is still running on port 8000, stop that server before running the launcher. The equivalent command from the repository root is `php -S localhost:8000 -t public`.
+Open [PickleReserve](http://localhost:8000/) or [sign in](http://localhost:8000/login.php). The launcher uses the absolute path to `public/` based on the script's location, enables Fileinfo when it is not enabled in `php.ini`, and sets the upload limits and private-storage path needed for owner applications. Stop any previous development server on port 8000 before launching it. Do not start this project with a bare `php -S` command: it skips those required PHP settings and owner document uploads will fail validation.
 
 Existing page and form URLs, including `/admin/dashboard.php`, `/owner/application.php`, and `/player/dashboard.php`, use the same paths. Only static asset URLs have moved. For an isolated review, copy both `public/` and `app/` and supply disposable connection settings in `config/database.php`.
 

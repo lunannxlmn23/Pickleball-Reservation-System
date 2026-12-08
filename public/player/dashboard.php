@@ -129,19 +129,22 @@ try {
             $ratings = playerHasColumn($schema, 'reservation_reviews', 'rating')
                 && playerHasColumn($schema, 'review_reports', 'decision') && playerDisputesAvailable($schema)
                 ? playerCourtRatings($db, array_keys($courts)) : [];
-            $dashboardData = compact('date', 'filters', 'search', 'type', 'barangay', 'locations', 'courts', 'courtSlotCounts', 'ratings', 'allUpcoming');
+            $courtPhotos = playerCourtPhotosByCourt($db, array_keys($courts), $schema);
+            $dashboardData = compact('date', 'filters', 'search', 'type', 'barangay', 'locations', 'courts', 'courtSlotCounts', 'ratings', 'courtPhotos', 'allUpcoming');
         } else {
             if ($court === null) throw new PlayerError('Select an available court.',404);
             $month = $date->modify('first day of this month');
             $slots = playerAvailableSlots($db,'',$month,$schema,'',$court,$month->modify('+1 month'));
             $slotsByDay = [];
             foreach ($slots as $slot) $slotsByDay[playerLocal($slot['start_time'])->format('Y-m-d')][] = $slot;
-            $courtRow = $slots[0] ?? $db->execute_query("SELECT c.court_id,c.court_name,f.facility_name,f.address,f.facility_type,f.description,b.barangay_name
+            $photoCol = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
+            $courtRow = $slots[0] ?? $db->execute_query("SELECT c.court_id,c.court_name,c.hourly_rate,$photoCol AS photo_path,f.facility_name,f.address,f.facility_type,f.description,b.barangay_name
                 FROM courts c JOIN facilities f ON f.facility_id=c.facility_id JOIN barangays b ON b.barangay_id=f.barangay_id
                 WHERE c.court_id=? AND c.court_status='Active'
                 AND f.listing_status='Active' AND EXISTS (SELECT 1 FROM facility_owners a
                 WHERE a.facility_id=f.facility_id AND a.assignment_status='Active')",[$court])->fetch_assoc();
             if (!$courtRow) throw new PlayerError('Court not available.',404);
+            $courtPhotos = playerCourtPhotosByCourt($db, [(int) $courtRow['court_id']], $schema)[(int) $courtRow['court_id']] ?? [];
             if ($step === 'review') {
                 $selected = array_column($slotsByDay[$filters['date']] ?? [],null,'schedule_id')[$id] ?? null;
                 if (!$selected) throw new PlayerError('That slot is no longer available. Choose a different time.',409);
@@ -149,7 +152,7 @@ try {
                 $percent = (int) ($selected['deposit_percent'] ?? $rules['default_deposit_percent']);
                 $depositCents = playerDepositCents($rateCents,$percent);
                 $bookingReady = $bookingReady && $percent >= $rules['deposit_min_percent'] && $percent <= $rules['deposit_max_percent'];
-                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'rules');
+                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'rules', 'courtPhotos');
             } elseif ($step === 'time') {
                 $dayKey = $date->format('Y-m-d');
                 $daySchedules = $db->execute_query('SELECT schedule_id,start_time,end_time FROM court_schedules
@@ -157,7 +160,7 @@ try {
                     [$court,$date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
                     $date->modify('+1 day')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s')])->fetch_all(MYSQLI_ASSOC);
                 $openSlots = array_column($slotsByDay[$dayKey] ?? [],null,'schedule_id');
-                $dashboardData = compact('today', 'month', 'date', 'filters', 'court', 'courtRow', 'slotsByDay', 'daySchedules', 'openSlots');
+                $dashboardData = compact('today', 'month', 'date', 'filters', 'court', 'courtRow', 'courtPhotos', 'slotsByDay', 'daySchedules', 'openSlots');
             }
         }
     }

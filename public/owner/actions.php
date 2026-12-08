@@ -76,7 +76,7 @@ runAuthPost(static function (): void {
             'record_refund' => ['reservation_id', 'refund_reference'],
             'create_first_court' => ['barangay_id', 'address', 'facility_type', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
             'create_court' => ['facility_id', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
-            'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason', 'deposit_percent'],
+            'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason', 'deposit_percent', 'remove_photo_ids'],
             'set_court_status' => ['court_id', 'court_status'],
             'save_weekly_hours' => ['court_id', 'weekly'],
             'save_date_hours' => ['court_id', 'local_date', 'opens', 'closes'],
@@ -87,7 +87,11 @@ runAuthPost(static function (): void {
             'publish_listing' => ['facility_id'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
-        if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields]) || $_FILES) {
+        $allowsCourtPhoto = in_array($action, ['create_first_court', 'create_court', 'edit_court'], true);
+        $unexpectedFiles = $allowsCourtPhoto
+            ? array_diff(array_keys($_FILES), ['court_photo', 'court_photos'])
+            : array_keys($_FILES);
+        if (array_diff(array_keys($_POST), ['action', 'csrf_token', ...$fields]) || $unexpectedFiles) {
             throw new OwnerError('Unexpected schedule request fields.', 400);
         }
         $id = ownerInteger($_POST[$fields[0]] ?? null);

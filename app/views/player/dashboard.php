@@ -37,14 +37,97 @@ function playerHeading(string $title, string $subtitle, bool $book = false, stri
     <?php
 }
 
-function playerCourtMedia(array $court, bool $showBadge = true): void
+function playerCourtPhotosList(array $court, array $gallery = []): array
 {
+    $valid = [];
+    $seen = [];
+    foreach ($gallery as $item) {
+        $path = is_array($item) ? ($item['photo_path'] ?? null) : (is_string($item) ? $item : null);
+        if (is_string($path) && !isset($seen[$path])
+            && preg_match('#\Aassets/uploads/courts/court_\d+_[a-f0-9]+\.(jpg|png|webp)\z#', $path) === 1) {
+            $seen[$path] = true;
+            $valid[] = $path;
+        }
+    }
+    if (!$valid && is_string($court['photo_path'] ?? null)
+        && preg_match('#\Aassets/uploads/courts/court_\d+_[a-f0-9]+\.(jpg|png|webp)\z#', $court['photo_path']) === 1) {
+        $valid[] = $court['photo_path'];
+    }
+    return $valid;
+}
+
+function playerCourtCarousel(array $court, array $gallery = [], string $variant = 'hero', bool $showThumbs = false): void
+{
+    $photos = playerCourtPhotosList($court, $gallery);
+    $count = count($photos);
+    if ($count === 0) {
+        ?>
+        <div class="pr-carousel pr-carousel--<?= playerEscape($variant) ?>">
+            <div class="pr-carousel-viewport">
+                <figure class="pr-carousel-slide pr-court-thumb" style="width:100%;height:100%;border-radius:0;">
+                    <img src="../assets/images/pickleball_court.jpg" alt="<?= playerEscape($court['court_name'] . ' illustrative court view') ?>">
+                    <figcaption>Illustrative photo</figcaption>
+                </figure>
+            </div>
+        </div>
+        <?php
+        return;
+    }
+    ?>
+    <div class="pr-carousel pr-carousel--<?= playerEscape($variant) ?>" data-carousel tabindex="0" aria-label="<?= playerEscape($court['court_name'] . ' photo gallery') ?>">
+        <div class="pr-carousel-viewport">
+            <div class="pr-carousel-track" data-carousel-track>
+                <?php foreach ($photos as $idx => $path): ?>
+                    <figure class="pr-carousel-slide">
+                        <img src="../<?= playerEscape($path) ?>" alt="<?= playerEscape($court['court_name'] . ' photo ' . ($idx + 1) . ' of ' . $count) ?>">
+                    </figure>
+                <?php endforeach; ?>
+            </div>
+            <?php if ($count > 1): ?>
+                <button type="button" class="pr-carousel-btn pr-carousel-btn--prev" data-carousel-prev aria-label="Previous photo">
+                    <?= pr_icon('chevron-left', 'pr-icon pr-icon--sm') ?>
+                </button>
+                <button type="button" class="pr-carousel-btn pr-carousel-btn--next" data-carousel-next aria-label="Next photo">
+                    <?= pr_icon('chevron-right', 'pr-icon pr-icon--sm') ?>
+                </button>
+                <span class="pr-carousel-counter" data-carousel-counter>1 / <?= $count ?></span>
+                <div class="pr-carousel-dots" role="tablist" aria-label="Court photos">
+                    <?php foreach ($photos as $idx => $_): ?>
+                        <button type="button" class="pr-carousel-dot" data-carousel-dot="<?= $idx ?>" aria-selected="<?= $idx === 0 ? 'true' : 'false' ?>" aria-label="Show photo <?= $idx + 1 ?>"></button>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+        <?php if ($showThumbs && $count > 1): ?>
+            <div class="pr-carousel-thumbs" role="tablist" aria-label="Court photo thumbnails">
+                <?php foreach ($photos as $idx => $path): ?>
+                    <button type="button" class="pr-carousel-thumb" data-carousel-thumb="<?= $idx ?>" aria-selected="<?= $idx === 0 ? 'true' : 'false' ?>" aria-label="View photo <?= $idx + 1 ?>">
+                        <img src="../<?= playerEscape($path) ?>" alt="">
+                    </button>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+    <?php
+}
+
+function playerCourtMedia(array $court, bool $showBadge = true, array $gallery = []): void
+{
+    $photos = playerCourtPhotosList($court, $gallery);
     ?>
     <div class="pr-court-main">
-        <figure class="pr-court-thumb">
-            <img src="../assets/images/pickleball_court.jpg" alt="<?= playerEscape($court['court_name'] . ' illustrative court view') ?>" width="176" height="112">
-            <figcaption>Illustrative photo</figcaption>
-        </figure>
+        <?php if (count($photos) > 1): ?>
+            <?php playerCourtCarousel($court, $gallery, 'card', false); ?>
+        <?php else: ?>
+            <figure class="pr-court-thumb">
+                <?php if ($photos): ?>
+                    <img src="../<?= playerEscape($photos[0]) ?>" alt="<?= playerEscape($court['court_name']) ?>" width="176" height="112">
+                <?php else: ?>
+                    <img src="../assets/images/pickleball_court.jpg" alt="<?= playerEscape($court['court_name'] . ' illustrative court view') ?>" width="176" height="112">
+                    <figcaption>Illustrative photo</figcaption>
+                <?php endif; ?>
+            </figure>
+        <?php endif; ?>
         <div class="pr-court-copy">
             <div class="pr-court-title-row">
                 <h3><?= playerEscape($court['court_name']) ?></h3>
@@ -298,6 +381,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             'barangay' => $barangay, 'locations' => $locations, 'courts' => $courts, 'ratings' => $ratings,
             'allUpcoming' => $allUpcoming] = $data;
         $courtSlotCounts = $data['courtSlotCounts'] ?? [];
+        $courtPhotos = $data['courtPhotos'] ?? [];
         $hasFilters = $search !== '' || $barangay !== null || $type !== '' || !$allUpcoming;
         ?>
         <h1 class="pr-sr-only">Available Courts</h1>
@@ -368,7 +452,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     ?>
                     <article class="pr-court-card pr-discovery-card">
                         <div class="pr-discovery-overview">
-                            <?php playerCourtMedia($row, true); ?>
+                            <?php playerCourtMedia($row, true, $courtPhotos[$cId] ?? []); ?>
                         </div>
                         <div class="pr-discovery-schedule">
                             <span class="pr-discovery-schedule-time">
@@ -410,16 +494,56 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         <?php
         ['today' => $today, 'month' => $month, 'date' => $date, 'filters' => $filters, 'court' => $court,
             'courtRow' => $courtRow, 'slotsByDay' => $slotsByDay, 'daySchedules' => $daySchedules, 'openSlots' => $openSlots] = $data;
+        $courtPhotos = $data['courtPhotos'] ?? [];
+        $photoTotal = count(playerCourtPhotosList($courtRow, $courtPhotos));
         ?>
-        <?php playerHeading('Select Date & Time', 'Choose your preferred reservation date and one-hour time slot (Philippine time).', false, 'Court Reservation'); ?>
+        <h1 class="pr-sr-only">Select Date &amp; Time</h1>
 
-        <div class="pr-court-card" style="margin-bottom:20px;">
-            <?php playerCourtMedia($courtRow, true); ?>
-            <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', isset($filters['all_dates']) ? array_diff_key($filters, ['date' => true, 'all_dates' => true]) : $filters) ?>">
-                <?= pr_icon('arrow-left', 'pr-icon pr-icon--sm') ?>
-                <span>Change Court</span>
-            </a>
-        </div>
+        <section class="pr-court-showcase" aria-label="Selected court showcase">
+            <?php playerCourtCarousel($courtRow, $courtPhotos, 'hero', true); ?>
+            <div class="pr-court-showcase-info">
+                <div class="pr-court-showcase-header">
+                    <div class="pr-court-title-row">
+                        <h2 class="pr-court-showcase-title"><?= playerEscape($courtRow['court_name']) ?></h2>
+                        <span class="pr-badge pr-badge--success pr-badge--dot">Available</span>
+                        <?php if (!empty($courtRow['facility_type'])): ?>
+                            <span class="pr-tag"><?= pr_icon('building', 'pr-icon pr-icon--sm') ?><?= playerEscape($courtRow['facility_type']) ?></span>
+                        <?php endif; ?>
+                    </div>
+                    <p class="pr-court-loc" style="margin:0;">
+                        <?= pr_icon('map-pin', 'pr-icon pr-icon--sm') ?>
+                        <span><?= playerEscape($courtRow['facility_name']) ?><?php if (!empty($courtRow['barangay_name'])): ?> · <?= playerEscape($courtRow['barangay_name']) ?><?php endif; ?><?php if (!empty($courtRow['address'])): ?> · <?= playerEscape($courtRow['address']) ?><?php endif; ?></span>
+                    </p>
+                </div>
+
+                <div class="pr-court-showcase-highlights">
+                    <?php if (isset($courtRow['hourly_rate'])): ?>
+                        <div class="pr-court-rate-box">
+                            <span class="pr-court-rate-label">Hourly Rate</span>
+                            <strong class="pr-court-rate-value"><?= playerMoney((string) $courtRow['hourly_rate']) ?><small> / hr</small></strong>
+                        </div>
+                    <?php endif; ?>
+                    <div class="pr-court-chips">
+                        <span class="pr-court-chip"><?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>1-Hour Slots</span>
+                        <span class="pr-court-chip"><?= pr_icon('check-circle', 'pr-icon pr-icon--sm') ?><?= count($openSlots) ?> Open on <?= playerEscape($date->format('M j')) ?></span>
+                        <?php if ($photoTotal > 0): ?>
+                            <span class="pr-court-chip"><?= pr_icon('court', 'pr-icon pr-icon--sm') ?><?= $photoTotal ?> <?= $photoTotal === 1 ? 'Photo' : 'Photos' ?></span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
+                <?php if (!empty($courtRow['description'])): ?>
+                    <p class="pr-court-showcase-desc"><?= playerEscape($courtRow['description']) ?></p>
+                <?php endif; ?>
+
+                <div class="pr-court-showcase-foot">
+                    <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= playerUrl('book', isset($filters['all_dates']) ? array_diff_key($filters, ['date' => true, 'all_dates' => true]) : $filters) ?>">
+                        <?= pr_icon('arrow-left', 'pr-icon pr-icon--sm') ?>
+                        <span>Change Court</span>
+                    </a>
+                </div>
+            </div>
+        </section>
 
         <form method="get" data-slot-form>
             <?php foreach (['view' => 'book', 'step' => 'review', 'court' => $court] + $filters as $key => $value): ?>
@@ -427,11 +551,11 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             <?php endforeach; ?>
 
             <div class="pr-slot-columns">
-                <section class="pr-card pr-card-body">
+                <section class="pr-card pr-card-body pr-date-card">
                     <div class="pr-calendar-nav">
                         <div>
-                            <p class="pr-small" style="font-weight:700;letter-spacing:0.05em;text-transform:uppercase;font-size:11px;">Date Selection</p>
-                            <h2 style="font-size:17px;"><?= $month->format('F Y') ?></h2>
+                            <p class="pr-small" style="font-weight:700;letter-spacing:0.05em;text-transform:uppercase;font-size:10.5px;">Date Selection</p>
+                            <h2 style="font-size:16px;margin:0;"><?= $month->format('F Y') ?></h2>
                         </div>
                         <div class="pr-calendar-nav-btns">
                             <a class="pr-btn pr-btn--secondary pr-btn--sm" aria-label="Previous month"
@@ -445,22 +569,6 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         </div>
                     </div>
 
-                    <div class="pr-date-strip" aria-label="Nearby dates">
-                        <?php for ($offset = -2; $offset <= 2; $offset++): ?>
-                            <?php
-                            $chipDay = $date->modify(($offset >= 0 ? '+' : '') . $offset . ' days');
-                            $chipKey = $chipDay->format('Y-m-d');
-                            $chipCount = count($slotsByDay[$chipKey] ?? []);
-                            ?>
-                            <a class="pr-date-chip" href="<?= playerUrl('book', ['step' => 'time', 'court' => $court, 'date' => $chipKey] + $filters) ?>"
-                               <?= $chipKey === $filters['date'] ? 'aria-current="date"' : '' ?>>
-                                <span><?= $chipDay->format('D') ?></span>
-                                <strong><?= $chipDay->format('j') ?></strong>
-                                <small><?= $chipCount ?> <?= $chipCount === 1 ? 'slot' : 'slots' ?></small>
-                            </a>
-                        <?php endfor; ?>
-                    </div>
-
                     <div class="pr-calendar">
                         <?php foreach (['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] as $weekday): ?>
                             <span class="pr-calendar-dow"><?= $weekday ?></span>
@@ -471,9 +579,11 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         <?php for ($day = $month; $day->format('m') === $month->format('m'); $day = $day->modify('+1 day')): ?>
                             <?php $key = $day->format('Y-m-d'); $count = count($slotsByDay[$key] ?? []); ?>
                             <a href="<?= playerUrl('book', ['step' => 'time', 'court' => $court, 'date' => $key] + $filters) ?>"
-                               <?= $key === $filters['date'] ? 'aria-current="date"' : '' ?> aria-label="<?= $day->format('M j') ?>, <?= $count ?> open slots">
-                                <?= $day->format('j') ?>
-                                <small><?= $count ?></small>
+                               <?= $key === $filters['date'] ? 'aria-current="date"' : '' ?>
+                               data-has-slots="<?= $count > 0 ? '1' : '0' ?>"
+                               aria-label="<?= $day->format('M j') ?>, <?= $count ?> open slots">
+                                <span><?= $day->format('j') ?></span>
+                                <small><?= $count > 0 ? $count : '–' ?></small>
                             </a>
                         <?php endfor; ?>
                     </div>
@@ -482,34 +592,34 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         <div class="pr-hours-strip">
                             <span style="display:inline-flex;align-items:center;gap:6px;">
                                 <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
-                                <span>Scheduled Hours: <strong><?= playerEscape(playerLocal($daySchedules[0]['start_time'])->format('g:i A')) ?> – <?= playerEscape(playerLocal(end($daySchedules)['end_time'])->format('g:i A')) ?></strong></span>
+                                <span>Hours: <strong><?= playerEscape(playerLocal($daySchedules[0]['start_time'])->format('g:i A')) ?> – <?= playerEscape(playerLocal(end($daySchedules)['end_time'])->format('g:i A')) ?></strong></span>
                             </span>
-                            <span class="pr-tag">1 Hour / Slot</span>
+                            <span class="pr-tag">1 Hr / Slot</span>
                         </div>
                     <?php endif; ?>
                 </section>
 
-                <section class="pr-card pr-card-body">
-                    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;">
+                <section class="pr-card pr-card-body pr-slots-card">
+                    <div class="pr-slots-head">
                         <div>
-                            <div style="display:flex;align-items:center;gap:8px;">
-                                <h2 style="font-size:17px;">Available Time Slots</h2>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <h2 style="font-size:16px;margin:0;">Available Time Slots</h2>
                                 <span class="pr-count-pill"><?= count($openSlots) ?> Open</span>
                             </div>
-                            <p class="pr-small" style="margin-top:3px;"><?= $date->format('l, F j, Y') ?> · 60-minute sessions</p>
+                            <p class="pr-small" style="margin:2px 0 0;"><?= $date->format('D, M j, Y') ?> · 60-min sessions</p>
                         </div>
                         <div class="pr-slot-legend" aria-hidden="true">
                             <span class="pr-legend-dot"><i style="background:var(--pr-sidebar-bg);"></i>Selected</span>
-                            <span class="pr-legend-dot"><i style="background:var(--pr-surface-subtle);border:1px solid var(--pr-border-strong);"></i>Available</span>
-                            <span class="pr-legend-dot"><i style="background:#EAECEC;"></i>Unavailable</span>
+                            <span class="pr-legend-dot"><i style="background:#FFFFFF;border:1px solid var(--pr-border-strong);"></i>Open</span>
+                            <span class="pr-legend-dot"><i style="background:#EAECEC;"></i>Taken</span>
                         </div>
                     </div>
 
                     <?php
                     $groups = [
-                        'Morning Slots' => [0, 12, 'sun'],
-                        'Afternoon Slots' => [12, 18, 'sunset'],
-                        'Evening Slots' => [18, 24, 'clock'],
+                        'Morning' => [0, 12, 'sun'],
+                        'Afternoon' => [12, 18, 'sunset'],
+                        'Evening' => [18, 24, 'clock'],
                     ];
                     foreach ($groups as $label => [$startHour, $endHour, $groupIcon]):
                         $group = array_filter($daySchedules, static function ($slot) use ($startHour, $endHour) {
@@ -524,16 +634,18 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                                 <?php foreach ($group as $slot): ?>
                                     <?php
                                     $open = isset($openSlots[$slot['schedule_id']]);
-                                    $range = playerLocal($slot['start_time'])->format('g:i A') . ' – ' . playerLocal($slot['end_time'])->format('g:i A');
+                                    $sLocal = playerLocal($slot['start_time']);
+                                    $eLocal = playerLocal($slot['end_time']);
+                                    $fullRange = $sLocal->format('g:i A') . ' – ' . $eLocal->format('g:i A');
+                                    $shortRange = $sLocal->format('A') === $eLocal->format('A')
+                                        ? $sLocal->format('g:i') . '–' . $eLocal->format('g:i A')
+                                        : $fullRange;
                                     ?>
-                                    <label class="pr-slot-tile">
+                                    <label class="pr-slot-tile" title="<?= playerEscape($fullRange) ?>">
                                         <input type="radio" name="id" value="<?= (int) $slot['schedule_id'] ?>"
-                                               data-time="<?= playerEscape($date->format('l, M j, Y') . ' · ' . $range . ' · ' . $courtRow['court_name']) ?>"
+                                               data-time="<?= playerEscape($date->format('l, M j, Y') . ' · ' . $fullRange . ' · ' . $courtRow['court_name']) ?>"
                                                <?= $open ? 'required' : 'disabled' ?>>
-                                        <span>
-                                            <strong class="pr-mono"><?= playerEscape($range) ?></strong>
-                                            <small><?= $open ? 'Available' : 'Unavailable' ?></small>
-                                        </span>
+                                        <strong class="pr-mono"><?= playerEscape($shortRange) ?></strong>
                                         <span class="pr-slot-state-icon" aria-hidden="true">
                                             <?= pr_icon($open ? 'check-circle' : 'lock', 'pr-icon pr-icon--sm') ?>
                                         </span>
@@ -577,7 +689,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         ['selected' => $selected, 'court' => $court, 'filters' => $filters, 'rateCents' => $rateCents,
             'depositCents' => $depositCents, 'percent' => $percent, 'bookingReady' => $bookingReady, 'rules' => $rules] = $data;
         ?>
-        <?php playerHeading('Review Your Reservation', 'Review your court, schedule, and deposit details before starting your temporary hold.', false, 'Court Reservation'); ?>
+        <h1 class="pr-sr-only">Review Your Reservation</h1>
 
         <form method="post" action="actions.php" data-player-action>
             <?php if ($bookingReady): ?>
@@ -679,7 +791,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
 
     <?php elseif ($step === 'pay'): ?>
         <?php ['booking' => $booking, 'instructions' => $instructions] = $data; ?>
-        <?php playerHeading('Pay Deposit', 'Follow the facility instructions and upload your payment receipt before the hold expires.', false, 'Court Reservation'); ?>
+        <h1 class="pr-sr-only">Pay Deposit</h1>
 
         <?php
         $expires = strtotime(($booking['hold_expires_at'] ?? '1970-01-01 00:00:00') . ' UTC');
@@ -786,13 +898,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             : ($isPending ? 'Your payment receipt was submitted and is awaiting Owner verification before confirmation.' : 'Review the current status of your reservation below.');
         ?>
         <div class="pr-confirm-wrap">
-            <div class="pr-confirm-hero">
-                <div class="pr-result-icon <?= $isConfirmed ? '' : 'pr-result-icon--warn' ?>" aria-hidden="true">
-                    <?= pr_icon($isConfirmed ? 'check-circle' : 'clock', 'pr-icon pr-icon--lg') ?>
-                </div>
-                <h1 class="pr-page-title" style="font-size:24px;margin-bottom:6px;"><?= playerEscape($heroTitle) ?></h1>
-                <p class="pr-muted"><?= playerEscape($heroSubtitle) ?></p>
-            </div>
+            <h1 class="pr-sr-only"><?= playerEscape($heroTitle) ?></h1>
 
             <section class="pr-card">
                 <div class="pr-ref-bar">
