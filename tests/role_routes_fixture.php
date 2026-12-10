@@ -202,6 +202,26 @@ final class RouteFixtureDatabase
                     $rows[] = ['TABLE_NAME' => $table, 'COLUMN_NAME' => $column, 'COLUMN_TYPE' => "enum('Held')"];
                 }
             }
+            if (!empty($fixture['refund_ready'])) {
+                foreach (['cancelled_by', 'refund_required_at', 'refund_done_at'] as $column) {
+                    $rows[] = ['TABLE_NAME' => 'reservations', 'COLUMN_NAME' => $column, 'COLUMN_TYPE' => "enum('owner','admin','player')"];
+                }
+                $rows[] = ['TABLE_NAME' => 'paymongo_demo_checkouts', 'COLUMN_NAME' => 'paid_at', 'COLUMN_TYPE' => 'datetime'];
+            }
+        } elseif (str_starts_with($sql, 'SELECT r.reservation_status, r.booking_reference, r.cancelled_by')) {
+            if (!str_contains($sql, 'WHERE r.player_id=? AND r.reservation_id=? FOR UPDATE OF r') || $args[0] !== 1) {
+                throw new LogicException('Refund request must lock a reservation belonging to the player.');
+            }
+            if ($args[1] === 14) {
+                $test = !empty($fixture['test_refund_payment']);
+                $rows = [['reservation_status' => 'Confirmed', 'booking_reference' => 'PR-REFUND', 'cancelled_by' => null,
+                    'facility_id' => 11, 'start_time' => '2026-12-09 08:00:00',
+                    'check_in' => empty($fixture['refund_checked_in']) ? null : '2026-12-09 08:01:00',
+                    'test_paid_at' => $test ? '2026-12-09 07:55:00' : null,
+                    'payment_status' => $test ? null : 'Paid', 'payment_amount' => $test ? null : '75.00']];
+            }
+        } elseif ($sql === 'SELECT UTC_TIMESTAMP() AS now_utc') {
+            $rows = [['now_utc' => $fixture['refund_now'] ?? '2026-12-09 08:14:59']];
         } elseif (preg_match('/^(INSERT|UPDATE) /', $sql)) {
             if (($fixture['cutoff_reached'] ?? false) && str_starts_with($sql, 'UPDATE reservations')) {
                 $this->affected_rows = 0;
@@ -212,6 +232,22 @@ final class RouteFixtureDatabase
             }
             self::$writes[] = [$sql, $args];
             $this->affected_rows = 1;
+        } elseif (str_contains($sql, 'p.created_at AS payment_created_at')) {
+            if (($fixture['role'] ?? '') === 'owner') {
+                $this->assertScope($sql, $args, 1);
+            } elseif (!str_contains($sql, 'AND r.player_id=?') || $args[1] !== 1) {
+                throw new LogicException('Missing Player receipt scope.');
+            }
+            if ($args[0] === 14) {
+                $rows = [[
+                    'booking_reference' => 'PR-RECEIPT', 'agreed_amount' => '150.00', 'deposit_amount_snapshot' => '75.00',
+                    'player_name' => 'Synthetic Player', 'court_name' => 'Court A', 'facility_name' => 'Facility A',
+                    'start_time' => '2026-12-09 10:00:00', 'end_time' => '2026-12-09 11:00:00',
+                    'payment_status' => null, 'payment_method' => null, 'payment_amount' => null, 'verified_at' => null,
+                    'submitted_at' => null, 'payment_created_at' => null, 'receipt_path' => null,
+                    'demo_paid_at' => '2026-12-09 09:30:00', 'demo_method' => 'GCash', 'provider_reference' => 'pay_synthetic',
+                ]];
+            }
         } elseif (!str_starts_with($sql, 'SET SESSION time_zone')
             && !str_contains($sql, 'information_schema.COLUMNS')
             && !str_contains($sql, 'FROM platform_settings')

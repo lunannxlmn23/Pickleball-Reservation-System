@@ -216,6 +216,10 @@ function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
 function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page, ?string $status = null,
     ?int $courtId = null, ?DateTimeImmutable $date = null, string $search = '', int $size = 20, ?int $reservationId = null): array
 {
+    $hasDemo = (bool) ownerRows($db, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
+        AND TABLE_NAME='paymongo_demo_checkouts' AND COLUMN_NAME='paid_at'", []);
+    $demoJoin = $hasDemo ? 'LEFT JOIN paymongo_demo_checkouts d ON d.reservation_id=r.reservation_id' : '';
+    $demoPaid = $hasDemo ? 'd.paid_at' : 'NULL';
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
         JOIN reservations r ON r.schedule_id = s.schedule_id
@@ -223,6 +227,7 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
         LEFT JOIN refunds f ON f.payment_id = p.payment_id
+        $demoJoin
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'";
     $params = [$ownerId, $facilityId];
     if ($reservationId !== null) {
@@ -248,10 +253,10 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
     return ownerPage($db, $from,
         'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
         r.deposit_amount_snapshot, r.hold_expires_at, r.rejection_reason,
-        r.cancellation_reason, r.cancelled_at, r.refund_required, r.refund_done_at, r.no_show_grace_snapshot,
+        r.cancellation_reason, r.cancelled_at, r.cancelled_by, r.refund_required, r.refund_done_at, r.no_show_grace_snapshot,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
-        p.receipt_path, p.submitted_at,
+        p.receipt_path, p.submitted_at, ' . $demoPaid . ' AS demo_paid_at,
         t.check_in, t.check_out,
         CASE WHEN r.refund_done_at IS NOT NULL OR f.refund_status = \'Completed\' THEN \'Completed\'
              WHEN r.refund_required = 1 THEN \'Required\' ELSE f.refund_status END AS refund_status',

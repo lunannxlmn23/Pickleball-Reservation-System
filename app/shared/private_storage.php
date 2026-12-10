@@ -52,6 +52,14 @@ function privateStorageRoot(): string
     return $root;
 }
 
+function privateFileMime(string $path): string|false
+{
+    if (!class_exists('finfo')) {
+        throw new PrivateStorageError('Document validation is unavailable because PHP Fileinfo is disabled. Contact the site administrator.', 503, 'fileinfo_unavailable');
+    }
+    return @(new finfo(FILEINFO_MIME_TYPE))->file($path);
+}
+
 function storePrivateUpload(array $upload, string $category): string
 {
     if (!in_array($category, ['payment-receipts', 'owner-applications', 'dispute-evidence'], true)) {
@@ -63,11 +71,7 @@ function storePrivateUpload(array $upload, string $category): string
         throw new PrivateStorageError('Choose a receipt under 5 MB.', 400);
     }
 
-    if (!class_exists('finfo')) {
-        throw new PrivateStorageError('Document validation is unavailable because PHP Fileinfo is disabled. Contact the site administrator.', 503, 'fileinfo_unavailable');
-    }
-    $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $mime = @$finfo->file($upload['tmp_name']);
+    $mime = privateFileMime($upload['tmp_name']);
     if ($mime === false) {
         throw new PrivateStorageError('The server could not inspect the uploaded file. Please upload it again.', 503, 'fileinfo_read_failed');
     }
@@ -147,7 +151,7 @@ function privateStoredFile(string $storageKey): array
         || !is_file($realFile) || !is_readable($realFile)) {
         throw new PrivateStorageError('File not found.', 404);
     }
-    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($realFile);
+    $mime = privateFileMime($realFile);
     if (!in_array($mime, ['image/jpeg', 'image/png', 'application/pdf'], true)) {
         throw new PrivateStorageError('File not found.', 404);
     }

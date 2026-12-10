@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../../app/player/disputes.php';
 require_once __DIR__ . '/../../app/player/account.php';
+require_once __DIR__ . '/../../app/player/paymongo_demo.php';
+require_once __DIR__ . '/../../app/shared/payment_receipt.php';
 require_once __DIR__ . '/../../app/shared/notifications.php';
 require_once __DIR__ . '/../../app/shared/reviews.php';
 require_once __DIR__ . '/../../app/views/shared/dashboard_layout.php';
@@ -152,7 +154,8 @@ try {
                 $percent = (int) ($selected['deposit_percent'] ?? $rules['default_deposit_percent']);
                 $depositCents = playerDepositCents($rateCents,$percent);
                 $bookingReady = $bookingReady && $percent >= $rules['deposit_min_percent'] && $percent <= $rules['deposit_max_percent'];
-                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'rules', 'courtPhotos');
+                $demoAvailable = paymongoDemoKey() !== null && playerHasColumn($schema, 'paymongo_demo_checkouts', 'checkout_id');
+                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'courtPhotos', 'demoAvailable');
             } elseif ($step === 'time') {
                 $dayKey = $date->format('Y-m-d');
                 $daySchedules = $db->execute_query('SELECT schedule_id,start_time,end_time FROM court_schedules
@@ -167,6 +170,36 @@ try {
     if (($view === 'book' && in_array($step,['pay','result'],true)) || ($view === 'reservations' && $id !== null)) {
         $booking = $id === null ? null : (playerReservations($db,$player,$schema,limit:1,id:$id)[0] ?? null);
         if (!$booking) throw new PlayerError('Reservation not available.',404);
+        $demoKeyReady = paymongoDemoKey() !== null;
+        $publicTestKey = $demoKeyReady && playerHasColumn($schema, 'paymongo_demo_checkouts', 'intent_id') ? paymongoPublicTestKey() : null;
+        $demoAvailable = $booking['demo_checkout_id'] !== null
+            || ($demoKeyReady && playerHasColumn($schema, 'paymongo_demo_checkouts', 'checkout_id'));
+        $demoMessage = null;
+        $paymentStatus = null;
+        $requestedMethod = $_GET['method'] ?? null;
+        $paymentMethod = in_array($requestedMethod, ['card', 'gcash', 'paymaya'], true) ? $requestedMethod : 'card';
+        if ($view === 'book' && $step === 'pay' && $booking['demo_paid_at'] !== null) {
+            header('Location: dashboard.php?view=book&step=result&id=' . $id, true, 303);
+            exit;
+        }
+        if ($view === 'book' && $step === 'pay' && ($_GET['payment'] ?? null) === 'return'
+            && $booking['demo_checkout_id'] !== null && $booking['reservation_status'] === 'Held'
+            && $booking['hold_expires_at'] > gmdate('Y-m-d H:i:s') && $_SERVER['REQUEST_METHOD'] === 'GET') {
+            try {
+                if (paymongoDemoVerify($db, $booking['demo_checkout_id'], $paymentStatus)) {
+                    header('Location: dashboard.php?view=book&step=result&id=' . $id, true, 303);
+                    exit;
+                }
+                $demoMessage = match ($paymentStatus) {
+                    'awaiting_next_action' => 'Authorization is incomplete. Continue to your payment provider to finish.',
+                    'processing', 'succeeded' => 'We’re waiting for payment confirmation. Check the status again in a moment.',
+                    'awaiting_payment_method', 'cancelled', 'expired' => 'The payment didn’t complete. You can try again while your court is held.',
+                    default => 'Payment is still unpaid. Continue checkout or check the status again.',
+                };
+            } catch (PlayerError $exception) {
+                $demoMessage = $exception->getMessage();
+            }
+        }
         if ($view === 'book' && $step === 'result' && $booking['reservation_status'] === 'Held') {
             header('Location: dashboard.php?view=book&step=pay&id=' . $id, true,303);
             exit;
@@ -188,7 +221,17 @@ try {
         }
         $dispute = $view === 'reservations' && playerDisputesAvailable($schema)
             ? (playerDisputeRows($db,$player)[$id] ?? null) : null;
-        $dashboardData = compact('booking', 'instructions', 'dispute', 'bookingReview', 'canReview');
+        $refundCutoff = reservationRefundCutoff($booking['start_time']);
+        $depositPaid = $booking['demo_paid_at'] !== null
+            || ($booking['payment_status'] === 'Paid' && (float) $booking['recorded_payment'] > 0);
+        $nowUtc = gmdate('Y-m-d H:i:s');
+        $canRequestRefund = playerRefundRequestsAvailable($schema) && reservationRefundEligible($booking['reservation_status'],
+            $booking['check_in'], $depositPaid, $booking['start_time'], $nowUtc);
+        $refundWindowClosed = $depositPaid && $booking['check_in'] === null && $nowUtc >= $refundCutoff
+            && in_array($booking['reservation_status'], ['Confirmed', 'No-Show'], true);
+        $dashboardData = compact('booking', 'instructions', 'dispute', 'bookingReview', 'canReview', 'demoAvailable',
+            'demoKeyReady', 'demoMessage', 'publicTestKey', 'paymentStatus', 'paymentMethod',
+            'refundCutoff', 'canRequestRefund', 'refundWindowClosed');
     }
 } catch (PlayerError $exception) {
     http_response_code($exception->getCode());

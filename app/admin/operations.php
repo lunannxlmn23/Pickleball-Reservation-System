@@ -16,17 +16,27 @@ function adminOverview(mysqli $db): array
         JOIN users u ON u.id = a.user_id WHERE a.application_status = 'pending' AND $complete
         ORDER BY a.application_date DESC, a.application_id DESC LIMIT 5");
     try {
-        $latestDisputes = adminDisputes($db, null, true);
-        $counts['disputes'] = adminRows($db, 'SELECT COUNT(*) AS total FROM disputes WHERE decision IS NULL')[0]['total'];
+        $latestReports = adminRows($db, "SELECT q.report_id, q.reason, q.created_at, f.facility_name, c.court_name,
+            v.rating, reporter.fullname AS reporter
+            FROM review_reports q
+            JOIN reservation_reviews v ON v.review_id = q.review_id
+            JOIN reservations r ON r.reservation_id = v.reservation_id
+            JOIN court_schedules s ON s.schedule_id = r.schedule_id
+            JOIN courts c ON c.court_id = s.court_id
+            JOIN facilities f ON f.facility_id = c.facility_id
+            JOIN users reporter ON reporter.id = q.reported_by
+            WHERE q.decision IS NULL
+            ORDER BY q.created_at DESC, q.report_id DESC LIMIT 5");
+        $counts['reports'] = adminRows($db, 'SELECT COUNT(*) AS total FROM review_reports WHERE decision IS NULL')[0]['total'];
     } catch (mysqli_sql_exception $error) {
         if (!databaseSchemaError($error)) {
             throw $error;
         }
-        error_log('PickleReserve Admin dispute summary unavailable code=' . $error->getCode());
-        $latestDisputes = null;
-        $counts['disputes'] = null;
+        error_log('PickleReserve Admin review report summary unavailable code=' . $error->getCode());
+        $latestReports = null;
+        $counts['reports'] = null;
     }
-    return [$counts, $applications, $latestDisputes];
+    return [$counts, $applications, $latestReports];
 }
 
 function adminPaymentsOverview(mysqli $db, ?int $facility): array

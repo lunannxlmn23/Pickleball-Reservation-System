@@ -2043,6 +2043,70 @@ dialog.pr-dialog::backdrop {
     color: #D3DDD8;
 }
 
+.pr-star-fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.pr-star-legend {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--pr-text);
+    margin-bottom: 6px;
+    padding: 0;
+}
+
+.pr-star-input-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.pr-star-picker {
+    display: inline-flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 4px;
+}
+
+.pr-star-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: #D3DDD8;
+    padding: 3px;
+    border-radius: 6px;
+    transition: color 0.14s ease, transform 0.14s ease;
+}
+
+.pr-star-option .pr-icon {
+    width: 28px;
+    height: 28px;
+}
+
+.pr-star-option:hover,
+.pr-star-option:hover ~ .pr-star-option,
+.pr-star-picker input:checked ~ .pr-star-option {
+    color: #D49B00;
+}
+
+.pr-star-option:hover {
+    transform: scale(1.12);
+}
+
+.pr-star-picker input:focus-visible + .pr-star-option {
+    outline: 2px solid var(--pr-forest);
+    outline-offset: 2px;
+}
+
+.pr-star-caption {
+    font-weight: 600;
+    color: var(--pr-muted);
+}
+
 .pr-review-body {
     font-size: 14px;
     line-height: 1.6;
@@ -2907,7 +2971,8 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     opacity: 0.78;
 }
 
-.pr-calendar a[aria-current="date"] {
+.pr-calendar a[aria-current="date"],
+.pr-calendar a[aria-current="date"]:hover {
     background: var(--pr-sidebar-bg);
     border-color: var(--pr-sidebar-bg);
     color: #FFFFFF;
@@ -3025,9 +3090,10 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     pointer-events: none;
 }
 
-.pr-slot-tile:hover:not(:has(:disabled)) {
+.pr-slot-tile:hover:not(:has(:disabled)):not(:has(:checked)) {
     border-color: var(--pr-forest);
     background: #F4F9F6;
+    color: var(--pr-ink);
     transform: translateY(-1px);
 }
 
@@ -3048,6 +3114,13 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     background: var(--pr-sidebar-bg);
     border-color: var(--pr-sidebar-bg);
     color: #FFFFFF;
+}
+
+.pr-slot-tile:has(:checked):hover {
+    background: var(--pr-forest);
+    border-color: var(--pr-forest);
+    color: #FFFFFF;
+    transform: translateY(-1px);
 }
 
 .pr-slot-tile:has(:checked) .pr-slot-state-icon {
@@ -3339,21 +3412,6 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     background: var(--pr-surface-subtle);
     display: grid;
     gap: 12px;
-}
-
-/* Countdown Pill */
-.pr-countdown {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 14px;
-    border-radius: 999px;
-    background: #FFF6DC;
-    border: 1px solid #F0D999;
-    color: #7D5300;
-    font-size: 13px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
 }
 
 /* =========================================================
@@ -4344,4 +4402,159 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
     height: 100%;
     object-fit: cover;
     display: block;
+}
+
+.pr-checkout-title {
+    color: var(--pr-forest);
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    line-height: 1.2;
+    margin: 8px 0 20px;
+}
+
+.pr-checkout-payment .pr-card-title {
+    margin-bottom: 6px;
+}
+
+.pr-payment-provider {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+}
+
+.pr-checkout-reservation {
+    border-bottom: 1px solid #e4ebe7;
+    margin: 0 0 16px;
+    padding-bottom: 16px;
+}
+
+.pr-checkout-reservation .pr-court-main {
+    gap: 10px;
+}
+
+.pr-checkout-reservation .pr-court-thumb {
+    flex: 0 0 80px;
+    width: 80px;
+    min-width: 0;
+}
+
+.pr-checkout-reservation .pr-court-thumb img { height: 64px; }
+.pr-checkout-reservation .pr-court-thumb figcaption {
+    font-size: .55rem;
+    left: 3px;
+    bottom: 3px;
+    padding: 2px 4px;
+}
+
+.pr-checkout-reservation .pr-small {
+    margin: 10px 0 6px;
+}
+
+.pr-payment-options,
+.pr-payment-card-fields {
+    display: grid;
+    gap: 10px;
+    padding: 0;
+    margin: 16px 0 0;
+    min-width: 0;
+    border: 0;
+}
+
+.pr-payment-group {
+    border: 1px solid #dbe5e0;
+    border-radius: 10px;
+    background: #fff;
+}
+
+.pr-payment-group:has(input[type=radio]:checked) {
+    border-color: #55836d;
+}
+
+.pr-payment-option {
+    align-items: center;
+    cursor: pointer;
+    display: flex;
+    gap: 10px;
+    min-height: 60px;
+    padding: 10px 12px;
+}
+
+.pr-payment-option:has(input:focus-visible) {
+    outline: 2px solid #386c53;
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.pr-payment-option input { accent-color: var(--pr-forest); flex: none; }
+.pr-payment-option-copy { flex: 1; min-width: 0; }
+.pr-payment-option small { display: block; color: #516c61; }
+.pr-payment-logos { display: flex; gap: 4px; flex: none; }
+
+.pr-payment-logo {
+    align-items: center;
+    background: #fff;
+    border: 1px solid #e4ebe7;
+    border-radius: 5px;
+    display: inline-flex;
+    flex: none;
+    height: 28px;
+    justify-content: center;
+    min-width: 38px;
+    padding: 3px;
+}
+
+.pr-payment-logo--wallet { width: 71px; }
+.pr-payment-logo--maya { background: #101910; border-color: #101910; }
+.pr-payment-logo img { display: block; object-fit: contain; max-width: 100%; }
+
+.pr-payment-card-fields {
+    background: #f6f9f7;
+    border-top: 1px solid #e4ebe7;
+    border-radius: 0 0 9px 9px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    padding: 12px;
+}
+
+.pr-payment-card-fields[hidden] { display: none; }
+.pr-payment-card-number { grid-column: 1 / -1; }
+
+.pr-wallet-instructions {
+    align-items: start;
+    background: #f0f6f2;
+    border: 1px solid #dce9e1;
+    border-radius: 8px;
+    color: #294b3a;
+    display: flex;
+    font-size: .875rem;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 10px 12px;
+}
+
+.pr-wallet-instructions[hidden] { display: none; }
+.pr-wallet-instructions .pr-icon { flex: none; margin-top: 2px; }
+
+.pr-payment-feedback {
+    background: #fff0ef;
+    border: 1px solid #f0c0bb;
+    border-radius: 8px;
+    color: #922724;
+    margin: 14px 0 0;
+    padding: 9px 12px;
+}
+
+.pr-checkout-form {
+    border-top: 1px solid #e4ebe7;
+    margin: 16px 0 0;
+    padding-top: 14px;
+}
+
+@media (max-width: 767px) {
+    .pr-checkout-form { flex-direction: column; }
+    .pr-checkout-form .pr-btn { width: 100%; }
+    .pr-checkout-form .pr-btn--primary { order: -1; }
+}
+
+@media (min-width: 1025px) {
+    .pr-checkout-summary { position: sticky; top: 90px; }
 }

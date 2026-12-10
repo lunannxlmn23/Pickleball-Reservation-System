@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../app/owner/schedule_calendar.php';
 require_once __DIR__ . '/../../app/views/owner/controls.php';
 require_once __DIR__ . '/../../app/shared/notifications.php';
 require_once __DIR__ . '/../../app/shared/reviews.php';
+require_once __DIR__ . '/../../app/shared/payment_receipt.php';
 require_once __DIR__ . '/../../app/owner/reporting.php';
 require_once __DIR__ . '/../../app/player/player_data.php';
 requireRouteRole('owner', __FILE__);
@@ -523,7 +524,7 @@ if ($view === 'courts' && $mode === 'add') {
                             'calendar',
                             'No Reservations Yet',
                             $setupApplication !== null
-                                ? 'Set up your facility location and first court in the Courts section to start receiving bookings.'
+                                ? 'Add your first court in the Courts section to start receiving bookings.'
                                 : 'Your account has no active facility assignment yet. Ask an Admin to review your approved application.'
                         ); ?>
                     </section>
@@ -538,7 +539,7 @@ if ($view === 'courts' && $mode === 'add') {
                         <div class="pr-card-head">
                             <div>
                                 <h2 id="first-court-heading" class="pr-card-title"><?= pr_icon('paddle') ?><span>First Court &amp; Facility Setup</span></h2>
-                                <p class="pr-small" style="margin-top:2px;">Complete your facility location and create your first pickleball court.</p>
+                                <p class="pr-small" style="margin-top:2px;">Create your first pickleball court using your registered facility details.</p>
                             </div>
                         </div>
                         <div class="pr-card-body">
@@ -568,7 +569,7 @@ if ($view === 'courts' && $mode === 'add') {
                             'paddle',
                             'No Courts Added Yet',
                             $setupApplication !== null
-                                ? 'Add your facility location and first court to configure schedules and publish your listing.'
+                                ? 'Add your first court to configure schedules and publish your listing.'
                                 : 'Your account has no active facility assignment yet. Ask an Admin to review your approved application.'
                         ); ?>
                     </section>
@@ -945,7 +946,7 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <td>
                                                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                                                         <span class="pr-tag"><?= ownerEscape($facility['facility_type']) ?></span>
-                                                        <span class="pr-small"><?= ownerEscape($facility['barangay_name']) ?></span>
+                                                        <span class="pr-small"><?= ownerEscape($facility['address']) ?></span>
                                                     </div>
                                                 </td>
                                                 <td>
@@ -972,9 +973,9 @@ if ($view === 'courts' && $mode === 'add') {
                                                         <button type="button" class="pr-action-icon pr-action-icon--view" data-dialog-open="<?= ownerEscape($cDialogId) ?>" title="View Court Details" aria-label="View details for <?= ownerEscape($court['court_name']) ?>">
                                                             <?= pr_icon('eye') ?>
                                                         </button>
-                                                        <a class="pr-action-icon pr-action-icon--edit" href="?view=courts&amp;facility=<?= $facilityId ?>&amp;mode=edit&amp;court=<?= $cId ?>" title="Edit Court" aria-label="Edit <?= ownerEscape($court['court_name']) ?>">
+                                                        <button type="button" class="pr-action-icon pr-action-icon--edit" data-dialog-open="edit-court-modal-<?= $cId ?>" title="Edit Court" aria-label="Edit <?= ownerEscape($court['court_name']) ?>">
                                                             <?= pr_icon('edit') ?>
-                                                        </a>
+                                                        </button>
                                                     </div>
                                                 </td>
                                             </tr>
@@ -996,7 +997,7 @@ if ($view === 'courts' && $mode === 'add') {
                                     <div class="pr-dialog-head">
                                         <div>
                                             <h3 id="<?= ownerEscape($cDialogId) ?>-title"><?= ownerEscape($court['court_name']) ?></h3>
-                                            <p class="pr-small" style="margin-top:2px;"><?= ownerEscape($facility['barangay_name']) ?> · <?= ownerEscape($facility['facility_type']) ?> Facility</p>
+                                            <p class="pr-small" style="margin-top:2px;"><?= ownerEscape($facility['address']) ?> · <?= ownerEscape($facility['facility_type']) ?> Facility</p>
                                         </div>
                                         <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog">
                                             <?= pr_icon('x', 'pr-icon pr-icon--sm') ?>
@@ -1041,7 +1042,7 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <span class="pr-modal-box-title">Court Info</span>
                                                 <div class="pr-kv"><span>Status</span><span class="pr-badge <?= ownerBadgeClass((string) $court['court_status']) ?> pr-badge--dot"><?= ownerEscape($court['court_status']) ?></span></div>
                                                 <div class="pr-kv"><span>Duration</span><strong>1 Hour (Fixed)</strong></div>
-                                                <div class="pr-kv"><span>Location</span><strong><?= ownerEscape($facility['barangay_name']) ?></strong></div>
+                                                <div class="pr-kv"><span>Address</span><strong><?= ownerEscape($facility['address']) ?></strong></div>
                                             </div>
                                             <div class="pr-modal-box">
                                                 <span class="pr-modal-box-title">Pricing</span>
@@ -1056,10 +1057,25 @@ if ($view === 'courts' && $mode === 'add') {
                                             <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
                                             <span>Schedule</span>
                                         </a>
-                                        <a class="pr-btn pr-btn--primary pr-btn--sm" href="?view=courts&amp;facility=<?= $facilityId ?>&amp;mode=edit&amp;court=<?= $cId ?>">
+                                        <button type="button" class="pr-btn pr-btn--primary pr-btn--sm" data-dialog-close data-dialog-open="edit-court-modal-<?= $cId ?>">
                                             <?= pr_icon('edit', 'pr-icon pr-icon--sm') ?>
                                             <span>Edit Court</span>
-                                        </a>
+                                        </button>
+                                    </div>
+                                </dialog>
+
+                                <dialog id="edit-court-modal-<?= $cId ?>" class="pr-dialog pr-dialog--court" aria-labelledby="edit-court-modal-<?= $cId ?>-title">
+                                    <div class="pr-dialog-head">
+                                        <div>
+                                            <h2 id="edit-court-modal-<?= $cId ?>-title">Edit <?= ownerEscape($court['court_name']) ?></h2>
+                                            <p class="pr-small" style="margin-top:2px;">Changes to hourly rate or deposit apply to new bookings only.</p>
+                                        </div>
+                                        <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close Edit Court modal">
+                                            <?= pr_icon('x', 'pr-icon pr-icon--sm') ?>
+                                        </button>
+                                    </div>
+                                    <div class="pr-dialog-body">
+                                        <?php ownerCourtForm($facilityId, $depositBounds, $court, $facility, null, null, [], true, $courtPhotosByCourt[$cId] ?? []); ?>
                                     </div>
                                 </dialog>
                             <?php endforeach; ?>
@@ -1388,26 +1404,7 @@ if ($view === 'courts' && $mode === 'add') {
                 <?php elseif ($view === 'reservations'): ?>
                     <?php
                     $hasReservationFilters = $reservationStatus !== '' || $selectedCourt !== null || $date !== null || $search !== '' || $focusedReservation !== null;
-                    $quickStatuses = ['' => 'All', 'Pending' => 'Pending Review', 'Confirmed' => 'Confirmed', 'Checked In' => 'Checked In', 'Completed' => 'Completed', 'Cancelled' => 'Cancelled'];
                     ?>
-                    <nav class="pr-pill-strip" aria-label="Quick reservation status filter">
-                        <?php foreach ($quickStatuses as $stVal => $stLabel): ?>
-                            <?php
-                            $tabParams = array_filter([
-                                'view' => 'reservations',
-                                'facility' => $facilityId,
-                                'court' => $selectedCourt,
-                                'date' => $date?->format('Y-m-d'),
-                                'search' => $search,
-                                'reservation_status' => $stVal,
-                            ], static fn ($v): bool => $v !== null && $v !== '');
-                            $isActivePill = $focusedReservation === null && $reservationStatus === $stVal;
-                            ?>
-                            <a class="pr-pill-tab<?= $isActivePill ? ' is-active' : '' ?>" href="?<?= ownerEscape(http_build_query($tabParams)) ?>">
-                                <?= ownerEscape($stLabel) ?>
-                            </a>
-                        <?php endforeach; ?>
-                    </nav>
 
                     <form method="get" class="pr-filter-bar pr-filter-bar--compact">
                         <input type="hidden" name="view" value="reservations">
@@ -1512,7 +1509,7 @@ if ($view === 'courts' && $mode === 'add') {
                                             $canCancel = ownerCanCancelReservation($booking['reservation_status'], $booking['hold_expires_at'], $booking['start_time'], $nowUtc);
                                             $resultActions = array_filter([
                                                 'check_in' => 'Check In',
-                                                'mark_completed' => 'Mark Completed',
+                                                'mark_completed' => 'Check Out / Complete',
                                                 'mark_no_show' => 'Mark No-Show',
                                             ], fn ($action) => ownerResultAllowed($action, $booking['reservation_status'], $booking['check_in'],
                                                 $booking['start_time'], (int) ($booking['no_show_grace_snapshot'] ?? $grace), $nowUtc), ARRAY_FILTER_USE_KEY);
@@ -1563,15 +1560,19 @@ if ($view === 'courts' && $mode === 'add') {
                                                         <?php endif; ?>
                                                     </div>
                                                     <div class="pr-small">
-                                                        <?= ownerEscape($booking['payment_status'] ?? 'Unpaid') ?>
+                                                        <?= ownerEscape(!empty($booking['demo_paid_at']) ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'Unpaid')) ?>
                                                         <?php if ($booking['deposit_amount_snapshot'] !== null): ?>
                                                             · Dep <span class="pr-mono"><?= ownerEscape(ownerAmount($booking['deposit_amount_snapshot'])) ?></span>
                                                         <?php endif; ?>
                                                     </div>
-                                                    <?php if ($booking['receipt_path'] !== null && $booking['payment_id'] !== null): ?>
-                                                        <a class="receipt-link" href="payment_receipt.php?id=<?= (int) $booking['payment_id'] ?>">
+                                                    <?php if (paymentReceiptAvailable($booking['payment_status'], !empty($booking['receipt_path']), $booking['demo_paid_at'] ?? null)): ?>
+                                                        <a class="receipt-link" href="payment_receipt.php?reservation_id=<?= $resId ?>" target="_blank" rel="noopener">
                                                             <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
-                                                            <span>Receipt</span>
+                                                            <span>View Receipt</span>
+                                                        </a>
+                                                        <a class="receipt-link" href="payment_receipt.php?reservation_id=<?= $resId ?>&amp;download=1">
+                                                            <?= pr_icon('download', 'pr-icon pr-icon--sm') ?>
+                                                            <span>Download PDF</span>
                                                         </a>
                                                     <?php endif; ?>
                                                 </td>
@@ -1584,6 +1585,8 @@ if ($view === 'courts' && $mode === 'add') {
                                                     <?php endif; ?>
                                                     <?php if ($booking['refund_required'] || !empty($booking['refund_status'])): ?>
                                                         <span class="pr-cell-sub">Refund: <strong><?= ownerEscape($booking['refund_status'] ?? ($booking['refund_done_at'] === null ? 'Required' : 'Recorded')) ?></strong></span>
+                                                    <?php elseif (!empty($booking['demo_paid_at']) && ($booking['cancelled_by'] ?? null) === 'player'): ?>
+                                                        <span class="pr-cell-sub">Test refund requested</span>
                                                     <?php endif; ?>
                                                 </td>
                                                 <td style="text-align:right;">
@@ -1602,9 +1605,12 @@ if ($view === 'courts' && $mode === 'add') {
                                                                 <button class="pr-btn pr-btn--secondary pr-btn--sm" type="submit">Check In</button>
                                                             </form>
                                                         <?php elseif (isset($resultActions['mark_completed'])): ?>
-                                                            <form method="post" action="actions.php" data-owner-action data-confirm="Mark this reservation as Completed?">
+                                                            <form method="post" action="actions.php" data-owner-action data-confirm="Check out this player and mark the reservation as Completed?">
                                                                 <?php ownerActionFields('mark_completed', 'reservation_id', $resId); ?>
-                                                                <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit">Complete</button>
+                                                                <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit" title="Check out player and mark Completed">
+                                                                    <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
+                                                                    <span>Check Out</span>
+                                                                </button>
                                                             </form>
                                                         <?php endif; ?>
                                                         <button type="button" class="pr-action-icon pr-action-icon--view" data-dialog-open="<?= ownerEscape($resDialogId) ?>" title="View Reservation Details &amp; Actions" aria-label="View reservation details for <?= ownerEscape($booking['booking_reference']) ?>">
@@ -1623,13 +1629,15 @@ if ($view === 'courts' && $mode === 'add') {
                                 <?php
                                 $booking = $item['booking'];
                                 $resId = (int) $booking['reservation_id'];
+                                $isTestDeposit = !empty($booking['demo_paid_at']);
                                 $verifiedPaidAmount = $booking['verified_at'] !== null
                                     && in_array($booking['payment_status'], ['Paid', 'Refund Pending', 'Refunded'], true)
                                     ? $booking['payment_amount']
                                     : null;
+                                $appliedDeposit = $isTestDeposit ? $booking['deposit_amount_snapshot'] : $verifiedPaidAmount;
                                 $remainingBalance = $booking['agreed_amount'] === null
                                     ? null
-                                    : number_format(max(0, (float) $booking['agreed_amount'] - ($verifiedPaidAmount !== null ? (float) $verifiedPaidAmount : 0.0)), 2, '.', '');
+                                    : number_format(max(0, (float) $booking['agreed_amount'] - (float) $appliedDeposit), 2, '.', '');
                                 ?>
                                 <dialog id="<?= ownerEscape($item['id']) ?>" class="pr-dialog" aria-labelledby="<?= ownerEscape($item['id']) ?>-title"<?= $focusedReservation === $resId ? ' data-auto-open="true"' : '' ?>>
                                     <div class="pr-dialog-head">
@@ -1665,9 +1673,9 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <span class="pr-modal-box-title">Payment Breakdown</span>
                                                 <div class="pr-kv"><span>Booking Rate</span><strong class="pr-mono"><?= ownerEscape(ownerAmount($booking['agreed_amount'])) ?></strong></div>
                                                 <div class="pr-kv"><span>Required Deposit</span><strong class="pr-mono"><?= ownerEscape(ownerAmount($booking['deposit_amount_snapshot'])) ?></strong></div>
-                                                <div class="pr-kv"><span>Verified Paid</span><strong class="pr-mono"><?= $verifiedPaidAmount !== null ? ownerEscape(ownerAmount($verifiedPaidAmount)) : '₱0.00' ?></strong></div>
+                                                <div class="pr-kv"><span><?= $isTestDeposit ? 'Test Deposit Paid' : 'Verified Paid' ?></span><strong class="pr-mono"><?= $appliedDeposit !== null ? ownerEscape(ownerAmount($appliedDeposit)) : '₱0.00' ?></strong></div>
                                                 <div class="pr-kv"><span>Remaining</span><strong class="pr-mono"><?= ownerEscape(ownerAmount($remainingBalance)) ?></strong></div>
-                                                <div class="pr-kv"><span>Status</span><strong><?= ownerEscape($booking['payment_status'] ?? 'No payment') ?></strong></div>
+                                                <div class="pr-kv"><span>Status</span><strong><?= ownerEscape($isTestDeposit ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'No payment')) ?></strong></div>
                                             </div>
                                         </div>
 
@@ -1695,12 +1703,21 @@ if ($view === 'courts' && $mode === 'add') {
                                             </div>
                                         <?php endif; ?>
 
-                                        <?php if ($booking['receipt_path'] !== null && $booking['payment_id'] !== null): ?>
-                                            <div>
-                                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="payment_receipt.php?id=<?= (int) $booking['payment_id'] ?>">
+                                        <?php if (paymentReceiptAvailable($booking['payment_status'], !empty($booking['receipt_path']), $booking['demo_paid_at'] ?? null)): ?>
+                                            <div class="pr-step-actions">
+                                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="payment_receipt.php?reservation_id=<?= $resId ?>" target="_blank" rel="noopener">
                                                     <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
-                                                    <span>View Uploaded Payment Receipt</span>
+                                                    <span>View Receipt</span>
                                                 </a>
+                                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="payment_receipt.php?reservation_id=<?= $resId ?>&amp;download=1">
+                                                    <?= pr_icon('download', 'pr-icon pr-icon--sm') ?>
+                                                    <span>Download PDF</span>
+                                                </a>
+                                                <?php if (!empty($booking['receipt_path'])): ?>
+                                                    <a class="pr-btn pr-btn--ghost pr-btn--sm" href="payment_receipt.php?reservation_id=<?= $resId ?>&amp;original=1">
+                                                        <span>Download Uploaded Proof</span>
+                                                    </a>
+                                                <?php endif; ?>
                                             </div>
                                         <?php endif; ?>
 
@@ -1817,11 +1834,6 @@ if ($view === 'courts' && $mode === 'add') {
                                     <span class="pr-tag"><?= ownerEscape($facility['facility_type']) ?></span>
                                 </div>
                                 <div class="pr-card-body">
-                                    <div class="pr-info-strip" style="margin-bottom:16px;">
-                                        <span><strong>Verified Barangay:</strong> <?= ownerEscape($facility['barangay_name']) ?></span>
-                                        <span class="pr-small">Managed by Admin</span>
-                                    </div>
-
                                     <?php if ($canManage): ?>
                                         <form method="post" action="actions.php" class="pr-form-stack" data-owner-action>
                                             <?php ownerActionFields('save_facility_profile', 'facility_id', $facilityId); ?>
@@ -1870,7 +1882,7 @@ if ($view === 'courts' && $mode === 'add') {
                                 <div class="pr-card-body" style="gap:18px;">
                                     <?php
                                     $hasName = trim((string) ($facility['facility_name'] ?? '')) !== '';
-                                    $hasAddress = trim((string) ($facility['address'] ?? '')) !== '' && trim((string) ($facility['barangay_name'] ?? '')) !== '';
+                                    $hasAddress = trim((string) ($facility['address'] ?? '')) !== '';
                                     $hasActiveCourt = $activeCourtsCount > 0;
                                     $hasPayInstructions = is_string($paymentInstructions) && trim($paymentInstructions) !== '';
                                     ?>
@@ -1881,7 +1893,7 @@ if ($view === 'courts' && $mode === 'add') {
                                         </li>
                                         <li class="<?= $hasAddress ? 'is-done' : 'is-missing' ?>">
                                             <?= pr_icon($hasAddress ? 'check-circle' : 'alert-circle', 'pr-icon pr-icon--sm') ?>
-                                            <span>Address and verified barangay on record</span>
+                                            <span>Address on record</span>
                                         </li>
                                         <li class="<?= $hasActiveCourt ? 'is-done' : 'is-missing' ?>">
                                             <?= pr_icon($hasActiveCourt ? 'check-circle' : 'alert-circle', 'pr-icon pr-icon--sm') ?>

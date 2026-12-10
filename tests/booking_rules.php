@@ -22,6 +22,12 @@ check(ownerMoneyCompare('20.00', '20.00') === 0, 'Decimal money comparison detec
 check(ownerMoneyCompare('19.99', '20.00') === -1, 'Decimal money comparison handles cents.');
 check(ownerMoneyCompare('20', '20.00') === null, 'Decimal money comparison rejects malformed values.');
 check(playerManilaDate('2026-12-01')->getTimezone()->getName() === 'Asia/Manila', 'Player dates use Manila time.');
+$bookingStart = '2026-12-09 08:00:00';
+check(reservationRefundCutoff($bookingStart) === '2026-12-09 08:15:00', '4:00 PM Manila has a 4:15 PM refund cutoff.');
+check(reservationRefundEligible('Confirmed', null, true, $bookingStart, '2026-12-09 08:14:59'), 'Refund is allowed before cutoff.');
+check(!reservationRefundEligible('Confirmed', null, true, $bookingStart, '2026-12-09 08:15:00'), 'Refund is blocked at the exact cutoff.');
+check(!reservationRefundEligible('Confirmed', $bookingStart, true, $bookingStart, '2026-12-09 08:10:00'), 'Checked-in players cannot request a no-show refund.');
+check(!reservationRefundEligible('Confirmed', null, false, $bookingStart, '2026-12-09 08:10:00'), 'Unpaid reservations have no refundable deposit.');
 
 foreach (['65', '65.0', '65.000', '-1.00', '100000000.00'] as $invalid) {
     try {

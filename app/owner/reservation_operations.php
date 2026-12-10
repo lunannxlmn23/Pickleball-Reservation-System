@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/owner_data.php';
+require_once __DIR__ . '/../shared/refund_policy.php';
 denyDirectAccess(__FILE__);
 
 function ownerAudit(mysqli $db, int $ownerId, string $action, string $target, int $id, array $details): void
@@ -12,12 +13,14 @@ function ownerAudit(mysqli $db, int $ownerId, string $action, string $target, in
 
 function ownerResultAllowed(string $action, string $status, ?string $checkIn, string $start, int $grace, string $now): bool
 {
+    $nowTs = strtotime($now . ' UTC');
+    $startTs = strtotime($start . ' UTC');
     return match ($action) {
-        'check_in' => $status === 'Confirmed' && $checkIn === null,
-        'mark_completed' => $status === 'Checked In' && $checkIn !== null && $checkIn <= $now
-            && strtotime($now . ' UTC') >= strtotime($start . ' UTC') + 3600,
+        'check_in' => $status === 'Confirmed' && $checkIn === null
+            && $nowTs >= $startTs && $nowTs < $startTs + 3600,
+        'mark_completed' => $status === 'Checked In' && $checkIn !== null && $checkIn <= $now,
         'mark_no_show' => $status === 'Confirmed' && $checkIn === null
-            && strtotime($now . ' UTC') >= strtotime($start . ' UTC') + $grace * 60,
+            && $nowTs >= $startTs + max($grace, RESERVATION_REFUND_GRACE_MINUTES) * 60,
         default => false,
     };
 }
@@ -29,6 +32,10 @@ function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reserv
     $attendance = ownerRows($db, 'SELECT check_in, check_out FROM attendance WHERE reservation_id = ? FOR UPDATE', [$id])[0] ?? null;
     $now = ownerRows($db, 'SELECT UTC_TIMESTAMP() AS now_utc', [])[0]['now_utc'];
     if (!ownerResultAllowed($action, $status, $attendance['check_in'] ?? null, $start, $grace, $now)) {
+        if ($action === 'check_in' && $status === 'Confirmed' && ($attendance['check_in'] ?? null) === null
+            && strtotime($now . ' UTC') < strtotime($start . ' UTC')) {
+            throw new OwnerError('Check-in is only allowed during the allotted reservation time.', 409);
+        }
         throw new OwnerError('This reservation is not eligible for that attendance action.', 409);
     }
 

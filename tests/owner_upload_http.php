@@ -18,6 +18,13 @@ file_put_contents($web . '/index.php', '<?php require ' . var_export(dirname(__D
 
 header('Content-Type: application/json');
 try {
+    if (isset($_FILES['receipt'])) {
+        $key = storePaymentReceipt($_FILES['receipt']);
+        $file = privateStoredFile($key);
+        echo json_encode(['key' => $key, 'mime' => $file['mime']]);
+        return;
+    }
+
     $keys = [];
     foreach (['business_document', 'facility_document'] as $field) {
         $keys[] = storeOwnerApplicationDocument($_FILES[$field] ?? []);
@@ -78,12 +85,16 @@ function runUploadServer(string $address, string $web, string $storage, bool $wi
 try {
     $jpeg = hex2bin('ffd8ffe000104a46494600010100000100010000ffd9');
     $same = [['business_document', 'fixture.jpg', $jpeg], ['facility_document', 'fixture.jpg', $jpeg]];
-    runUploadServer($address, $web, $storage, false, static function () use ($address, $same): void {
+    $receipt = [['receipt', 'receipt.jpg', $jpeg]];
+    runUploadServer($address, $web, $storage, false, static function () use ($address, $same, $receipt): void {
         if ((uploadRequest($address, $same)['reason'] ?? null) !== 'fileinfo_unavailable') {
             throw new RuntimeException('Missing Fileinfo must produce a specific error.');
         }
+        if ((uploadRequest($address, $receipt)['reason'] ?? null) !== 'fileinfo_unavailable') {
+            throw new RuntimeException('Receipt uploads must report when Fileinfo is unavailable.');
+        }
     });
-    runUploadServer($address, $web, $storage, true, static function () use ($address, $same, $storage): void {
+    runUploadServer($address, $web, $storage, true, static function () use ($address, $same, $receipt, $storage): void {
         $keys = uploadRequest($address, $same);
         if (!isset($keys[1]) || $keys[0] === $keys[1] || file_get_contents("$storage/$keys[0]") !== file_get_contents("$storage/$keys[1]")) {
             throw new RuntimeException('Same JPG must be accepted as two independently saved documents.');
@@ -104,16 +115,34 @@ try {
             $reply = uploadRequest($address, [['business_document', $name, $bytes], $same[1]]);
             if ($reply['reason'] !== $reason) throw new RuntimeException("Expected $reason.");
         }
+        foreach ([
+            [$receipt[0][1], $receipt[0][2], 'image/jpeg', '.jpg'],
+            ['receipt.png', $png, 'image/png', '.png'],
+            ['receipt.pdf', "%PDF-1.4\n%%EOF\n", 'application/pdf', '.pdf'],
+        ] as [$name, $bytes, $mime, $extension]) {
+            $stored = uploadRequest($address, [['receipt', $name, $bytes]]);
+            $key = $stored['key'] ?? '';
+            if (($stored['mime'] ?? null) !== $mime || !str_starts_with($key, 'payment-receipts/')
+                || !str_ends_with($key, $extension) || file_get_contents("$storage/$key") !== $bytes) {
+                throw new RuntimeException("The $mime receipt must be saved and readable with its detected type.");
+            }
+        }
+        if ((uploadRequest($address, [['receipt', 'receipt.jpg', 'plain text']])['reason'] ?? null) !== 'unsupported_mime') {
+            throw new RuntimeException('A receipt with unsupported content must be rejected.');
+        }
     });
     runUploadServer($address, $web, $web . '/would-be-public', true, static function () use ($address, $same, $web): void {
         if ((uploadRequest($address, $same)['reason'] ?? null) !== 'storage_public_path' || is_dir($web . '/would-be-public')) {
             throw new RuntimeException('Public storage must be rejected before creation.');
         }
     });
-    echo "7 real multipart storage cases passed.\n";
+    echo "12 real multipart storage cases passed.\n";
 } finally {
-    foreach (glob($storage . '/owner-applications/*') as $file) unlink($file);
-    if (is_dir($storage . '/owner-applications')) rmdir($storage . '/owner-applications');
+    foreach (['owner-applications', 'payment-receipts'] as $category) {
+        $directory = "$storage/$category";
+        foreach (glob($directory . '/*') as $file) unlink($file);
+        if (is_dir($directory)) rmdir($directory);
+    }
     if (is_dir($storage)) rmdir($storage);
     unlink($web . '/index.php');
     if (is_file($root . '/server.log')) unlink($root . '/server.log');

@@ -91,9 +91,10 @@ $routes = [
 $helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owner_data.php', 'app/player/player_data.php',
     'app/owner/settings.php', 'app/owner/reporting.php', 'app/views/owner/financial_report.php',
     'app/owner/schedule_calendar.php', 'app/owner/court_operations.php', 'app/owner/reservation_operations.php', 'app/views/owner/controls.php',
-    'app/player/disputes.php', 'app/player/account.php', 'app/views/player/dashboard.php', 'app/admin/operations.php', 'app/views/admin/operations.php'];
+    'app/player/disputes.php', 'app/player/account.php', 'app/player/paymongo_demo.php', 'app/views/player/dashboard.php', 'app/admin/operations.php', 'app/views/admin/operations.php'];
 $files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
-    ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'public/notification_read.php',
+    ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'app/shared/payment_receipt.php',
+    'app/shared/refund_policy.php', 'public/notification_read.php',
     'app/views/shared/dashboard_layout.php', 'app/views/shared/icons.php', 'app/shared/request_limits.php',
     'app/shared/request_path.php', 'app/shared/reviews.php', 'app/shared/barangays.php', 'public/index.php', 'public/landing_page.php', 'public/login.php',
     'public/register.php', 'public/list_your_courts.php', 'app/owner/application_fields.php',
@@ -162,6 +163,29 @@ PHP);
     foreach ($helpers as $route) {
         request($route, ['role' => 'player'], 404, false);
     }
+    foreach (['owner' => 'reservation_id', 'player' => 'id'] as $role => $parameter) {
+        $route = $role . '/payment_receipt.php';
+        foreach ([[], ['download' => '1']] as $mode) {
+            $receipt = request($route, ['role' => $role, 'query' => [$parameter => '14'] + $mode], 200);
+            verify(str_starts_with($receipt['body'], '%PDF-1.4') && !$receipt['writes'],
+                'Receipt preview and download must return a PDF without changing payment records.');
+        }
+        request($route, ['role' => $role, 'query' => [$parameter => '25']], 404);
+    }
+    $refundRequest = ['role' => 'player', 'method' => 'POST', 'booking_ready' => true, 'refund_ready' => true,
+        'post' => ['action' => 'request_refund', 'reservation_id' => '14', 'csrf_token' => 'fixture-token']];
+    foreach ([false, true] as $testPayment) {
+        $result = request('player/actions.php', $refundRequest + ['test_refund_payment' => $testPayment], 200);
+        verify($result['transaction'] === 'committed' && $result['writes'][0][1] === [(int) !$testPayment, 14, '2026-12-09 08:15:00'],
+            'Requests before the cutoff cancel the booking, and only real deposits create refund obligations.');
+    }
+    foreach ([['refund_now' => '2026-12-09 08:15:00'], ['refund_checked_in' => true], ['cutoff_reached' => true]] as $state) {
+        $denied = request('player/actions.php', $refundRequest + $state, 409);
+        verify(!$denied['writes'], 'Requests at the cutoff and after check-in must leave records unchanged.');
+    }
+    $foreignRefund = $refundRequest;
+    $foreignRefund['post']['reservation_id'] = '25';
+    request('player/actions.php', $foreignRefund, 404);
     $markOne = ['action' => 'mark_one', 'notification_id' => '14', 'csrf_token' => 'fixture-token'];
     foreach (['admin', 'owner', 'player'] as $role) {
         $marked = request('notification_read.php', ['role' => $role, 'method' => 'POST', 'post' => $markOne, 'accept' => 'text/html'], 303);

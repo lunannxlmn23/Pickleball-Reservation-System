@@ -64,210 +64,102 @@ if (!isset($view, $adminId, $account)) {
         <?php }, 'No review reports match this filter.'); ?>
     </section>
 
-<?php elseif ($view === 'disputes' && $dispute === null): ?>
-    <section class="pr-card">
-        <div class="pr-card-head">
-            <div style="display:flex;align-items:center;gap:10px;">
-                <h2 class="pr-card-title">All Disputes</h2>
-                <span class="pr-count-pill"><?= number_format((int) $disputes['total']) ?> Total</span>
-            </div>
-        </div>
-        <?php adminTable($disputes, ['Dispute', 'Player', 'Facility', 'Submitted', 'Decision', 'Actions'], $params, static function ($row) { ?>
-            <td class="pr-mono"><strong>#<?= (int) $row['dispute_id'] ?></strong></td>
-            <td>
-                <div class="pr-cell-entity">
-                    <span class="pr-cell-avatar"><?= pr_icon('user', 'pr-icon pr-icon--sm') ?></span>
-                    <strong><?= h($row['fullname']) ?></strong>
-                </div>
-            </td>
-            <td><?= h($row['facility_name']) ?></td>
-            <td class="pr-mono"><?= h(adminDate($row['created_at'])) ?></td>
-            <td><?= adminBadge($row['decision'] ? ucwords(str_replace('_', ' ', $row['decision'])) : 'Open') ?></td>
-            <td>
-                <a class="pr-action-icon pr-action-icon--view" href="?view=disputes&amp;dispute=<?= (int) $row['dispute_id'] ?>" title="View dispute details" aria-label="View dispute #<?= (int) $row['dispute_id'] ?>">
-                    <?= pr_icon('eye') ?>
-                </a>
-            </td>
-        <?php }, 'No disputes found.'); ?>
-    </section>
-
-<?php elseif ($view === 'disputes'): ?>
-    <div class="pr-back-bar">
-        <a class="pr-back-link" href="?view=disputes">
-            <?= pr_icon('arrow-left', 'pr-icon pr-icon--sm') ?>
-            <span>Back to Disputes</span>
-        </a>
-    </div>
-
-    <div class="pr-review-columns">
-        <section class="pr-card">
-            <div class="pr-card-head">
-                <h2 class="pr-card-title"><?= pr_icon('file-text') ?><span>Reservation Context (Read-Only)</span></h2>
-                <?= adminBadge($dispute['decision'] ? ucwords(str_replace('_', ' ', $dispute['decision'])) : 'Open') ?>
-            </div>
-            <div class="pr-card-body">
-                <dl class="pr-dl">
-                    <dt>Player</dt><dd><strong><?= h($dispute['fullname']) ?></strong></dd>
-                    <dt>Dispute Reason</dt><dd><?= h($dispute['reason']) ?></dd>
-                    <dt>Booking Reference</dt><dd class="pr-mono"><strong><?= h($dispute['booking_reference']) ?></strong></dd>
-                    <dt>Facility &amp; Court</dt><dd><?= h($dispute['facility_name']) ?> · <?= h($dispute['court_name']) ?></dd>
-                    <dt>Reservation Status</dt><dd><?= adminBadge($dispute['reservation_status']) ?></dd>
-                    <dt>Slot Time</dt><dd class="pr-mono"><?= h(adminDate($dispute['start_time'])) ?> – <?= h(adminDate($dispute['end_time'], 'g:i A')) ?></dd>
-                    <dt>Payment Recorded</dt><dd class="pr-mono"><?= h($dispute['payment_status'] ?? 'No payment recorded') ?> <?= $dispute['amount'] !== null ? '· ₱' . number_format((float) $dispute['amount'], 2) : '' ?></dd>
-                    <dt>Attendance</dt><dd class="pr-mono">Check-in: <?= h(adminDate($dispute['check_in'])) ?> · Checkout: <?= h(adminDate($dispute['check_out'])) ?></dd>
-                    <dt>Result Recorded By</dt><dd><?= h($dispute['result_actor'] ?? 'Unavailable') ?> · <span class="pr-mono"><?= h(adminDate($dispute['result_time'])) ?></span></dd>
-                    <dt>Refund Status</dt>
-                    <dd>
-                        <?php if ($dispute['refund_done_at'] !== null): ?>
-                            <?= h($dispute['refund_reference'] ? 'Completion recorded: ' . $dispute['refund_reference'] : 'Refund completed') ?>
-                        <?php elseif ($dispute['completed_refund_id'] !== null): ?>
-                            Refund completed
-                        <?php else: ?>
-                            <?= $dispute['refund_required'] ? 'Refund required' : 'No refund due' ?>
-                        <?php endif; ?>
-                    </dd>
-                </dl>
-
-                <?php if ($dispute['has_receipt'] || $dispute['evidence_key']): ?>
-                    <div class="pr-step-actions" style="margin-top:20px;">
-                        <?php foreach (['receipt' => 'has_receipt', 'evidence' => 'evidence_key'] as $kind => $key): ?>
-                            <?php if ($dispute[$key]): ?>
-                                <a class="pr-btn pr-btn--secondary pr-btn--sm" href="dispute_file.php?id=<?= (int) $dispute['dispute_id'] ?>&amp;kind=<?= $kind ?>">
-                                    <?= pr_icon('download', 'pr-icon pr-icon--sm') ?>
-                                    <span>Download <?= h(ucfirst($kind)) ?></span>
-                                </a>
-                            <?php endif; ?>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-            </div>
-        </section>
-
-        <section class="pr-card">
-            <div class="pr-card-head">
-                <h2 class="pr-card-title"><?= pr_icon('shield-check') ?><span>Admin Decision</span></h2>
-            </div>
-            <div class="pr-card-body">
-                <?php if ($dispute['decision'] === null): ?>
-                    <?php adminForm('decide_dispute', (int) $dispute['dispute_id'], 'pr-form-stack', 'Record this dispute decision? Both the Player and Owner will be notified.'); ?>
-                        <label class="pr-field">
-                            <span>Decision</span>
-                            <select class="pr-select" name="decision" required>
-                                <option value="uphold">Uphold Owner result</option>
-                                <?php if ($dispute['reservation_status'] === 'No-Show'): ?>
-                                    <option value="overturn_no_show">Overturn no-show (cancel &amp; flag refund if paid)</option>
-                                <?php endif; ?>
-                                <option value="require_refund">Require refund</option>
-                            </select>
-                        </label>
-                        <?php adminReason('Explain the governance decision'); ?>
-                        <div class="pr-form-actions">
-                            <button class="pr-btn pr-btn--primary" type="submit">Record Decision</button>
-                        </div>
-                    </form>
-                <?php else: ?>
-                    <div class="pr-notice pr-notice--info" style="margin-bottom:0;">
-                        <?= pr_icon('check-circle') ?>
-                        <div>
-                            <strong><?= h(ucwords(str_replace('_', ' ', $dispute['decision']))) ?></strong>
-                            <p style="margin-top:4px;color:inherit;"><?= h($dispute['decision_reason']) ?></p>
-                            <p class="pr-small pr-mono" style="margin-top:6px;">Decided <?= h(adminDate($dispute['decided_at'])) ?></p>
-                        </div>
-                    </div>
-                <?php endif; ?>
-            </div>
-        </section>
-    </div>
-
-<?php elseif ($view === 'payments'): ?>
-    <section class="pr-metrics pr-payment-metrics" aria-label="Payment recording summary" style="margin-top:-6px;margin-bottom:14px;">
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Verified Payments</span>
-                <span class="pr-metric-icon"><?= pr_icon('check-circle') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $paymentSummary['verified']) ?></p>
-                <p class="pr-metric-sub">Manually verified by Owners</p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Recorded Amount</span>
-                <span class="pr-metric-icon"><?= pr_icon('credit-card') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value">₱<?= number_format((float) $paymentSummary['amount'], 2) ?></p>
-                <p class="pr-metric-sub">Recorded only (no gateway payout)</p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card pr-metric-card--highlight">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Awaiting Verification</span>
-                <span class="pr-metric-icon"><?= pr_icon('clock') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $paymentSummary['pending']) ?></p>
-                <p class="pr-metric-sub">Pending Owner receipt check</p>
-            </div>
-        </article>
-    </section>
-
-    <form class="pr-filter-bar pr-filter-bar--compact" method="get">
-        <input type="hidden" name="view" value="payments">
-        <label class="pr-field pr-field--grow">
-            <span class="pr-sr-only">Filter by Facility</span>
-            <select class="pr-select" name="facility" aria-label="Filter by facility">
-                <option value="">All Facilities</option>
-                <?php foreach ($facilityOptions as $option): ?>
-                    <option value="<?= (int) $option['facility_id'] ?>" <?= $filterFacility === (int) $option['facility_id'] ? 'selected' : '' ?>><?= h($option['facility_name']) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <button class="pr-btn pr-btn--primary" type="submit">
-            <?= pr_icon('filter', 'pr-icon pr-icon--sm') ?>
-            <span>Filter</span>
-        </button>
-        <?php if ($filterFacility !== null): ?>
-            <a class="pr-btn pr-btn--ghost" href="?view=payments">Reset</a>
-        <?php endif; ?>
-        <span class="pr-tag"><?= pr_icon('lock', 'pr-icon pr-icon--sm') ?>Read-Only</span>
-    </form>
-
-    <?php if ($paymentSummary['overdue']): ?>
-        <div class="pr-notice pr-notice--error" role="alert">
-            <?= pr_icon('alert-circle') ?>
-            <div>
-                <strong>Facilities with Overdue Refunds</strong>
-                <div style="margin-top:4px;">
-                    <?php foreach ($paymentSummary['overdue'] as $row): ?>
-                        <span class="pr-badge pr-badge--danger" style="margin-right:6px;margin-top:4px;"><?= h($row['facility_name']) ?> · <?= (int) $row['total'] ?> overdue</span>
-                    <?php endforeach; ?>
-                </div>
-            </div>
-        </div>
-    <?php endif; ?>
-
-    <section class="pr-card">
-        <div class="pr-card-head">
-            <div style="display:flex;align-items:center;gap:10px;">
-                <h2 class="pr-card-title">Refunds Due</h2>
-                <?php if ($refundOverview !== null): ?><span class="pr-count-pill"><?= number_format((int) $refundOverview['total']) ?> Total</span><?php endif; ?>
-            </div>
-        </div>
-        <?php if ($refundOverview === null): ?>
-            <p class="pr-card-body" role="status">Refund tracking requires a database upgrade.</p>
-        <?php else: adminTable($refundOverview, ['Facility', 'Recorded Payment', 'Age (Days)', 'Status'], $params, static function ($row) { ?>
-            <td><strong><?= h($row['facility_name']) ?></strong></td>
-            <td class="pr-mono"><?= $row['amount'] !== null ? '₱' . number_format((float) $row['amount'], 2) : '—' ?></td>
-            <td class="pr-mono"><?= (int) $row['age_days'] ?> days</td>
-            <td><?= adminBadge($row['overdue'] ? 'Overdue' : 'Due') ?></td>
-        <?php }, 'No refunds due across facilities.'); endif; ?>
-    </section>
-
 <?php elseif ($view === 'audit_log'): ?>
+    <?php
+    $formatAuditSetting = static function (string $key, mixed $value): string {
+        $labels = [
+            'slot_hold_minutes' => ['Slot Hold', ' min'],
+            'deposit_min_percent' => ['Min Deposit', '%'],
+            'deposit_max_percent' => ['Max Deposit', '%'],
+            'default_deposit_percent' => ['Default Deposit', '%'],
+            'cancellation_window_hours' => ['Cancellation Window', ' hrs'],
+            'default_no_show_grace_minutes' => ['No-Show Grace', ' min'],
+            'dispute_window_hours' => ['Dispute Window', ' hrs'],
+            'overdue_refund_days' => ['Overdue Refund', ' days'],
+        ];
+        if (isset($labels[$key])) {
+            [$label, $suffix] = $labels[$key];
+            return '<span class="audit-detail-item"><span class="audit-detail-label">' . h($label) . ':</span> ' . h((string) $value . $suffix) . '</span>';
+        }
+        $label = ucwords(str_replace('_', ' ', $key));
+        return '<span class="audit-detail-item"><span class="audit-detail-label">' . h($label) . ':</span> ' . h((string) $value) . '</span>';
+    };
+
+    $formatAuditDetails = static function (?string $raw) use ($formatAuditSetting): string {
+        if ($raw === null || trim($raw) === '') {
+            return '<span class="pr-muted">—</span>';
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return '<span>' . h($raw) . '</span>';
+        }
+
+        $items = [];
+        $hasStatus = array_key_exists('status', $decoded) && $decoded['status'] !== null && $decoded['status'] !== '';
+        $hasPrev = array_key_exists('previous_status', $decoded) && $decoded['previous_status'] !== null && $decoded['previous_status'] !== '';
+        if ($hasStatus) {
+            $statusText = $hasPrev
+                ? h((string) $decoded['previous_status']) . ' → ' . h((string) $decoded['status'])
+                : h((string) $decoded['status']);
+            $items[] = '<div class="audit-detail-item"><span class="audit-detail-label">Status:</span> ' . $statusText . '</div>';
+        }
+
+        $labelMap = [
+            'reason' => 'Reason',
+            'source' => 'Source',
+            'decision' => 'Decision',
+            'refund_required' => 'Refund Required',
+            'owner_id' => 'Owner ID',
+            'facility_id' => 'Facility ID',
+            'dispute_id' => 'Dispute ID',
+            'previous_status' => 'Previous Status',
+        ];
+
+        foreach ($decoded as $key => $value) {
+            if ($key === 'status' || ($key === 'previous_status' && $hasStatus)) {
+                continue;
+            }
+            if ($value === null || $value === '') {
+                continue;
+            }
+            if ($key === 'settings' && is_array($value)) {
+                $settingSpans = [];
+                foreach ($value as $sKey => $sVal) {
+                    if ($sVal === null || $sVal === '') continue;
+                    $settingSpans[] = $formatAuditSetting((string) $sKey, $sVal);
+                }
+                if ($settingSpans) {
+                    $items[] = '<div class="audit-settings-grid">' . implode('', $settingSpans) . '</div>';
+                }
+                continue;
+            }
+            $label = $labelMap[$key] ?? ucwords(str_replace('_', ' ', (string) $key));
+            if (is_bool($value)) {
+                $formatted = $value ? 'Yes' : 'No';
+            } elseif (is_array($value)) {
+                $parts = [];
+                foreach ($value as $subK => $subV) {
+                    if ($subV === null || $subV === '') continue;
+                    $parts[] = is_int($subK) ? (string) $subV : ucwords(str_replace('_', ' ', (string) $subK)) . ': ' . (string) $subV;
+                }
+                $formatted = implode(', ', $parts);
+            } elseif (in_array($key, ['source', 'decision'], true)) {
+                $formatted = ucwords(str_replace('_', ' ', (string) $value));
+            } elseif (in_array($key, ['owner_id', 'facility_id', 'dispute_id'], true)) {
+                $formatted = '#' . (string) $value;
+            } else {
+                $formatted = (string) $value;
+            }
+            if ($formatted === '') continue;
+            $items[] = '<div class="audit-detail-item"><span class="audit-detail-label">' . h($label) . ':</span> ' . h($formatted) . '</div>';
+        }
+
+        if (!$items) {
+            return '<span class="pr-muted">—</span>';
+        }
+        return '<div class="audit-details-list">' . implode('', $items) . '</div>';
+    };
+    ?>
     <?php $hasAuditFilters = adminFilter('actor') !== '' || adminFilter('operation') !== '' || adminFilter('from') !== '' || adminFilter('to') !== ''; ?>
     <form class="pr-filter-bar pr-filter-bar--compact" method="get">
         <input type="hidden" name="view" value="audit_log">
@@ -299,11 +191,11 @@ if (!isset($view, $adminId, $account)) {
                 <span class="pr-count-pill"><?= number_format((int) $audit['total']) ?> Total</span>
             </div>
         </div>
-        <?php adminTable($audit, ['Actor', 'Action', 'Target', 'Details', 'Time'], $params, static function ($row) { ?>
+        <?php adminTable($audit, ['Actor', 'Action', 'Target', 'Details', 'Time'], $params, static function ($row) use ($formatAuditDetails) { ?>
             <td><strong><?= h($row['fullname'] ?? ($row['actor_id'] ?? 'System')) ?></strong></td>
             <td><span class="pr-tag pr-mono"><?= h($row['action_name']) ?></span></td>
-            <td class="pr-mono"><?= h($row['target_type']) ?> #<?= h($row['target_id']) ?></td>
-            <td class="pr-small" style="max-width:320px;word-break:break-word;"><?= h($row['details']) ?></td>
+            <td class="pr-mono"><?= h($row['target_type']) ?><?= $row['target_id'] !== null && $row['target_id'] !== '' ? ' #' . h($row['target_id']) : '' ?></td>
+            <td class="pr-small" style="max-width:380px;word-break:break-word;"><?= $formatAuditDetails($row['details'] ?? null) ?></td>
             <td class="pr-mono"><?= h(adminDate($row['created_at'])) ?></td>
         <?php }, 'No matching audit records.'); ?>
     </section>

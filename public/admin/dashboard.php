@@ -185,7 +185,7 @@ try {
     switch ($view) {
         case 'dashboard':
             $metrics = adminMetrics($db);
-            [$overview, $latestApplications, $latestDisputes] = adminOverview($db);
+            [$overview, $latestApplications, $latestReports] = adminOverview($db);
             break;
         case 'users':
             $value = $_GET['search'] ?? '';
@@ -197,7 +197,6 @@ try {
             $applicationId = isset($_GET['application']) ? adminId($_GET['application']) : null;
             if ($applicationId !== null) $params['application'] = $applicationId;
             $applications = adminApplications($db, $applicationId);
-            $applicationBarangays = barangayOptions($db);
             if ($applicationId !== null && !$applications['rows']) throw new AdminError('Application not found.', 404);
             break;
         case 'listings':
@@ -212,19 +211,6 @@ try {
             break;
         case 'platform_rules':
             $platformSettings = adminSettings($db);
-            break;
-        case 'disputes':
-            $dispute = isset($_GET['dispute']) ? adminDisputes($db, adminId($_GET['dispute'])) : null;
-            $disputes = $dispute === null ? adminDisputes($db) : null;
-            break;
-        case 'payments':
-            $filterFacility = isset($_GET['facility']) && $_GET['facility'] !== '' ? adminId($_GET['facility']) : null;
-            if ($filterFacility !== null) {
-                adminFacility($db, $filterFacility);
-                $params['facility'] = $filterFacility;
-            }
-            $facilityOptions = adminRows($db, 'SELECT facility_id, facility_name FROM facilities ORDER BY facility_name');
-            [$paymentSummary, $refundOverview] = adminPaymentsOverview($db, $filterFacility);
             break;
         case 'audit_log':
             $audit = adminAuditPage($db);
@@ -246,22 +232,17 @@ try {
 }
 $adminFirstName = dashboardFirstName($account['fullname'] ?? '');
 $adminMeta = [
-    'dashboard' => [$adminFirstName !== '' ? 'Welcome, ' . $adminFirstName : 'Admin Dashboard', 'See players, owner requests, facilities, and open disputes.'],
+    'dashboard' => [$adminFirstName !== '' ? 'Welcome, ' . $adminFirstName : 'Admin Dashboard', 'See players, owner requests, facilities, and reviews & reports.'],
     'applications' => ['Owner Applications', 'Check owner requests and uploaded documents.'],
     'listings' => ['Facility Listings', 'View facilities, change status, and manage owners.'],
     'users' => ['Users', 'View and manage player, owner, and admin accounts.'],
-    'disputes' => ['Disputes', 'Review player complaints and record your decision.'],
-    'payments' => ['Payments & Refunds', 'Check recorded payments and unpaid refunds.'],
     'platform_rules' => ['Platform Rules', 'Set booking hold time, deposit limits, and grace periods.'],
     'audit_log' => ['Audit Log', 'See a record of past admin and owner actions.'],
     'settings' => ['Settings', 'Update your name, email, and password.'],
     'reports' => ['Reviews & Reports', 'Check reported reviews and choose whether to hide or keep them.'],
 ];
 [$pageTitle, $pageSub] = $adminMeta[$view] ?? ['Admin Dashboard', 'Manage platform activity'];
-if ($view === 'disputes' && !empty($dispute)) {
-    $pageTitle = 'Dispute #' . (int) $dispute['dispute_id'];
-    $pageSub = 'Check booking details and decide this dispute.';
-} elseif ($view === 'listings' && !empty($facility)) {
+if ($view === 'listings' && !empty($facility)) {
     $pageTitle = (string) $facility['facility_name'];
     $pageSub = 'Manage status, permits, and owners for this facility.';
 }
@@ -281,6 +262,10 @@ if ($view === 'disputes' && !empty($dispute)) {
         .access-wrap { max-width: 480px; margin: 64px auto; padding: 0 16px; }
         .facility-review-bar { padding: 16px 22px; border-bottom: 1px solid var(--pr-border); background: var(--pr-surface-subtle); display: grid; gap: 12px; }
         .admin-dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+        .audit-details-list { display: flex; flex-direction: column; gap: 4px; line-height: 1.45; }
+        .audit-detail-item { color: var(--pr-text-2, var(--pr-muted)); }
+        .audit-detail-label { font-weight: 600; color: var(--pr-text); }
+        .audit-settings-grid { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; }
         @media (max-width: 1024px) { .admin-dashboard-grid { grid-template-columns: 1fr; } }
     </style>
 </head>
@@ -347,12 +332,12 @@ if ($view === 'disputes' && !empty($dispute)) {
 
                 <article class="pr-metric-card pr-metric-card--highlight">
                     <div class="pr-metric-top">
-                        <span class="pr-metric-label">Open Disputes</span>
-                        <span class="pr-metric-icon"><?= pr_icon('alert-circle') ?></span>
+                        <span class="pr-metric-label">Reviews &amp; Reports</span>
+                        <span class="pr-metric-icon"><?= pr_icon('chart') ?></span>
                     </div>
                     <div>
-                        <p class="pr-metric-value"><?= $overview['disputes'] === null ? 'Unavailable' : number_format((int) $overview['disputes']) ?></p>
-                        <p class="pr-metric-sub">Requiring Admin decision</p>
+                        <p class="pr-metric-value"><?= $overview['reports'] === null ? 'Unavailable' : number_format((int) $overview['reports']) ?></p>
+                        <p class="pr-metric-sub">Open reports awaiting moderation</p>
                     </div>
                 </article>
             </section>
@@ -410,38 +395,44 @@ if ($view === 'disputes' && !empty($dispute)) {
                 <section class="pr-card" style="margin-bottom:0;">
                     <div class="pr-card-head">
                         <div style="display:flex;align-items:center;gap:10px;">
-                            <h2 class="pr-card-title">Open Disputes</h2>
-                            <?php if ($latestDisputes !== null): ?><span class="pr-count-pill"><?= count($latestDisputes) ?></span><?php endif; ?>
+                            <h2 class="pr-card-title">Reviews &amp; Reports</h2>
+                            <?php if ($latestReports !== null): ?><span class="pr-count-pill"><?= count($latestReports) ?></span><?php endif; ?>
                         </div>
-                        <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => 'disputes'])) ?>">
+                        <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => 'reports'])) ?>">
                             <span>View All</span>
                             <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
                         </a>
                     </div>
-                    <?php if ($latestDisputes === null): ?>
-                        <p class="pr-card-body">Dispute data requires a database upgrade.</p>
-                    <?php elseif (!$latestDisputes): ?>
+                    <?php if ($latestReports === null): ?>
+                        <p class="pr-card-body">Review report data requires a database upgrade.</p>
+                    <?php elseif (!$latestReports): ?>
                         <div class="pr-empty">
                             <div class="pr-empty-icon"><?= pr_icon('shield-check', 'pr-icon pr-icon--lg') ?></div>
-                            <p>No open disputes require attention right now.</p>
+                            <p>No open review reports require attention right now.</p>
                         </div>
                     <?php else: ?>
                         <div class="pr-table-wrap">
                             <table class="pr-table pr-table--compact">
                                 <thead>
                                     <tr>
-                                        <th scope="col">Dispute</th>
                                         <th scope="col">Facility</th>
+                                        <th scope="col">Reported By</th>
                                         <th scope="col" style="text-align:right;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <?php foreach ($latestDisputes as $row): ?>
+                                    <?php foreach ($latestReports as $row): ?>
                                         <tr>
-                                            <td class="pr-mono"><strong>#<?= (int) $row['dispute_id'] ?></strong></td>
-                                            <td><?= h($row['facility_name']) ?></td>
+                                            <td>
+                                                <strong><?= h($row['facility_name']) ?></strong>
+                                                <span class="pr-cell-sub"><?= h($row['court_name']) ?> · <?= (int) $row['rating'] ?>/5</span>
+                                            </td>
+                                            <td>
+                                                <strong><?= h($row['reporter']) ?></strong>
+                                                <span class="pr-cell-sub"><?= h(mb_strimwidth((string) $row['reason'], 0, 60, '…')) ?></span>
+                                            </td>
                                             <td style="text-align:right;">
-                                                <a class="pr-action-icon pr-action-icon--view" href="?view=disputes&amp;dispute=<?= (int) $row['dispute_id'] ?>" title="Inspect dispute" aria-label="Inspect dispute #<?= (int) $row['dispute_id'] ?>">
+                                                <a class="pr-action-icon pr-action-icon--view" href="<?= h(adminUrl(['view' => 'reports', 'status' => 'open'])) ?>" title="Inspect review report" aria-label="Inspect review report #<?= (int) $row['report_id'] ?>">
                                                     <?= pr_icon('eye') ?>
                                                 </a>
                                             </td>
@@ -621,7 +612,7 @@ if ($view === 'disputes' && !empty($dispute)) {
                         <span class="pr-count-pill"><?= number_format((int) $applications['total']) ?> Total</span>
                     </div>
                 </div>
-                <?php adminTable($applications, ['Applicant', 'Submitted', 'Business Details', 'Documents', 'Status', 'Review'], $params, static function ($row) use ($applicationBarangays, &$appDialogs) {
+                <?php adminTable($applications, ['Applicant', 'Submitted', 'Business Details', 'Documents', 'Status'], $params, static function ($row) use (&$appDialogs) {
                     $appId = (int) $row['application_id'];
                     ?>
                     <td>
@@ -654,11 +645,11 @@ if ($view === 'disputes' && !empty($dispute)) {
                             <?php endforeach; ?>
                         <?php endif; ?>
                     </td>
-                    <td><?= adminBadge($row['application_status']) ?></td>
                     <td>
+                        <?= adminBadge($row['application_status']) ?>
                         <?php if ($row['application_status'] === 'pending'): ?>
                             <?php $appDialogs[] = ['type' => 'reject', 'row' => $row]; ?>
-                            <div class="pr-action-group">
+                            <div class="pr-action-group" style="margin-top:8px;">
                                 <?php adminForm('approve_application', $appId, 'admin-inline-form', 'Approve this documented Owner application? The Owner will enter the facility location during setup.'); ?>
                                     <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit">
                                         <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
@@ -670,21 +661,8 @@ if ($view === 'disputes' && !empty($dispute)) {
                                     <span>Reject</span>
                                 </button>
                             </div>
-                        <?php elseif ($row['application_status'] === 'approved' && !empty($row['can_provision'])): ?>
-                            <?php if ($applicationBarangays): ?>
-                                <?php $appDialogs[] = ['type' => 'provision', 'row' => $row]; ?>
-                                <button type="button" class="pr-btn pr-btn--primary pr-btn--sm" data-dialog-open="provision-app-<?= $appId ?>">
-                                    <?= pr_icon('building', 'pr-icon pr-icon--sm') ?>
-                                    <span>Provision Facility</span>
-                                </button>
-                            <?php else: ?>
-                                <p class="pr-small">No verified barangays configured yet.</p>
-                            <?php endif; ?>
-                        <?php else: ?>
-                            <div class="pr-small"><?= h($row['reviewer'] ?? '—') ?> · <?= h(adminDate($row['reviewed_at'])) ?></div>
-                            <?php if ($row['rejection_reason'] !== null): ?>
-                                <div class="pr-small" style="color:var(--pr-danger-text);margin-top:3px;"><?= h($row['rejection_reason']) ?></div>
-                            <?php endif; ?>
+                        <?php elseif ($row['rejection_reason'] !== null): ?>
+                            <div class="pr-small" style="color:var(--pr-danger-text);margin-top:4px;"><?= h($row['rejection_reason']) ?></div>
                         <?php endif; ?>
                     </td>
                 <?php }, 'No Owner applications submitted.'); ?>
@@ -692,70 +670,27 @@ if ($view === 'disputes' && !empty($dispute)) {
 
             <?php foreach ($appDialogs as $item): ?>
                 <?php $row = $item['row']; $appId = (int) $row['application_id']; ?>
-                <?php if ($item['type'] === 'reject'): ?>
-                    <dialog id="reject-app-<?= $appId ?>" class="pr-dialog" aria-labelledby="reject-app-<?= $appId ?>-title">
-                        <div class="pr-dialog-head">
-                            <div>
-                                <h3 id="reject-app-<?= $appId ?>-title">Reject Owner Application</h3>
-                                <p class="pr-small" style="margin-top:2px;"><?= h($row['fullname']) ?> · <?= h($row['business_name'] ?? 'Application') ?></p>
+                <dialog id="reject-app-<?= $appId ?>" class="pr-dialog" aria-labelledby="reject-app-<?= $appId ?>-title">
+                    <div class="pr-dialog-head">
+                        <div>
+                            <h3 id="reject-app-<?= $appId ?>-title">Reject Owner Application</h3>
+                            <p class="pr-small" style="margin-top:2px;"><?= h($row['fullname']) ?> · <?= h($row['business_name'] ?? 'Application') ?></p>
+                        </div>
+                        <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog"><?= pr_icon('x', 'pr-icon pr-icon--sm') ?></button>
+                    </div>
+                    <div class="pr-dialog-body">
+                        <?php adminForm('reject_application', $appId, 'pr-form-stack', 'Reject this Owner application?'); ?>
+                            <label class="pr-field">
+                                <span>Rejection Reason</span>
+                                <textarea class="pr-textarea" name="reason" required maxlength="500" placeholder="Explain what is missing or needs correction (visible to the applicant)"></textarea>
+                            </label>
+                            <div class="pr-form-actions" style="padding-top:12px;border-top:1px solid var(--pr-border);">
+                                <button type="button" class="pr-btn pr-btn--secondary" data-dialog-close>Cancel</button>
+                                <button class="pr-btn pr-btn--danger-solid" type="submit">Confirm Rejection</button>
                             </div>
-                            <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog"><?= pr_icon('x', 'pr-icon pr-icon--sm') ?></button>
-                        </div>
-                        <div class="pr-dialog-body">
-                            <?php adminForm('reject_application', $appId, 'pr-form-stack', 'Reject this Owner application?'); ?>
-                                <label class="pr-field">
-                                    <span>Rejection Reason</span>
-                                    <textarea class="pr-textarea" name="reason" required maxlength="500" placeholder="Explain what is missing or needs correction (visible to the applicant)"></textarea>
-                                </label>
-                                <div class="pr-form-actions" style="padding-top:12px;border-top:1px solid var(--pr-border);">
-                                    <button type="button" class="pr-btn pr-btn--secondary" data-dialog-close>Cancel</button>
-                                    <button class="pr-btn pr-btn--danger-solid" type="submit">Confirm Rejection</button>
-                                </div>
-                            </form>
-                        </div>
-                    </dialog>
-                <?php else: ?>
-                    <dialog id="provision-app-<?= $appId ?>" class="pr-dialog" aria-labelledby="provision-app-<?= $appId ?>-title">
-                        <div class="pr-dialog-head">
-                            <div>
-                                <h3 id="provision-app-<?= $appId ?>-title">Provision Missing Facility</h3>
-                                <p class="pr-small" style="margin-top:2px;"><?= h($row['business_name'] ?? $row['fullname']) ?></p>
-                            </div>
-                            <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog"><?= pr_icon('x', 'pr-icon pr-icon--sm') ?></button>
-                        </div>
-                        <div class="pr-dialog-body">
-                            <?php adminForm('repair_application_assignment', $appId, 'pr-form-stack', 'Confirm that the application documents support creating this facility?'); ?>
-                                <div class="pr-form-grid-2">
-                                    <label class="pr-field">
-                                        <span>Verified Barangay</span>
-                                        <select name="barangay_id" class="pr-select" required>
-                                            <option value="">Choose barangay</option>
-                                            <?php foreach ($applicationBarangays as $barangay): ?>
-                                                <option value="<?= (int) $barangay['barangay_id'] ?>"><?= h($barangay['barangay_name']) ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                    </label>
-                                    <label class="pr-field">
-                                        <span>Facility Classification</span>
-                                        <select name="facility_type" class="pr-select" required>
-                                            <option value="">Choose classification</option>
-                                            <option>Public</option>
-                                            <option>Private</option>
-                                        </select>
-                                    </label>
-                                </div>
-                                <?php adminReason('Why is a new listing required?'); ?>
-                                <div class="pr-form-actions" style="padding-top:12px;border-top:1px solid var(--pr-border);">
-                                    <button type="button" class="pr-btn pr-btn--secondary" data-dialog-close>Cancel</button>
-                                    <button class="pr-btn pr-btn--primary" type="submit">
-                                        <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
-                                        <span>Provision Missing Facility</span>
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </dialog>
-                <?php endif; ?>
+                        </form>
+                    </div>
+                </dialog>
             <?php endforeach; ?>
 
         <?php elseif ($view === 'listings'): ?>
@@ -836,10 +771,6 @@ if ($view === 'disputes' && !empty($dispute)) {
                             </h2>
                             <span class="pr-count-pill"><?= number_format((int) $assignments['total']) ?> Total</span>
                         </div>
-                        <button type="button" class="pr-btn pr-btn--primary pr-btn--sm" data-dialog-open="assign-owner-modal">
-                            <?= pr_icon('plus', 'pr-icon pr-icon--sm') ?>
-                            <span>Assign Owner</span>
-                        </button>
                     </div>
                     <?php adminTable($assignments, ['Owner ID', 'Full Name', 'Username', 'Status', 'Action'], $params, static function ($row) use (&$assignmentDialogs) {
                         $assignId = (int) $row['facility_owner_id'];
@@ -917,32 +848,6 @@ if ($view === 'disputes' && !empty($dispute)) {
                         </div>
                     </dialog>
                 <?php endif; ?>
-
-                <dialog id="assign-owner-modal" class="pr-dialog" aria-labelledby="assign-owner-title">
-                    <div class="pr-dialog-head">
-                        <div>
-                            <h3 id="assign-owner-title">Assign Owner</h3>
-                            <p class="pr-small" style="margin-top:2px;"><?= h($facility['facility_name']) ?></p>
-                        </div>
-                        <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog"><?= pr_icon('x', 'pr-icon pr-icon--sm') ?></button>
-                    </div>
-                    <div class="pr-dialog-body">
-                        <?php adminForm('assign_owner', $facilityId, 'pr-form-stack', 'Assign this owner to the facility?'); ?>
-                            <label class="pr-field">
-                                <span>Owner User ID</span>
-                                <input class="pr-input" id="ownerIdInput" type="number" min="1" max="2147483647" name="owner_id" placeholder="e.g. 21" required>
-                            </label>
-                            <?php adminReason('Why are you assigning this owner?'); ?>
-                            <div class="pr-form-actions" style="padding-top:12px;border-top:1px solid var(--pr-border);">
-                                <button type="button" class="pr-btn pr-btn--secondary" data-dialog-close>Cancel</button>
-                                <button class="pr-btn pr-btn--primary" type="submit">
-                                    <?= pr_icon('plus', 'pr-icon pr-icon--sm') ?>
-                                    <span>Assign Owner</span>
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </dialog>
 
                 <?php foreach ($assignmentDialogs as $row): ?>
                     <?php $assignId = (int) $row['facility_owner_id']; ?>
@@ -1048,7 +953,7 @@ if ($view === 'disputes' && !empty($dispute)) {
                 </div>
             </section>
 
-        <?php elseif (in_array($view, ['disputes', 'payments', 'audit_log', 'settings', 'reports'], true)): ?>
+        <?php elseif (in_array($view, ['audit_log', 'settings', 'reports'], true)): ?>
             <?php require __DIR__ . '/../../app/views/admin/operations.php'; ?>
 
         <?php else: ?>

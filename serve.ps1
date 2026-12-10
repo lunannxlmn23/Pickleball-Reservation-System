@@ -5,11 +5,12 @@ if (-not $env:PICKLERESERVE_PRIVATE_STORAGE) {
 }
 $phpOptions = @('-d', 'upload_max_filesize=5M', '-d', 'post_max_size=12M')
 $php = (Get-Command php -CommandType Application).Source
-$modules = & $php -m
-if ($LASTEXITCODE -ne 0 -or $modules -notcontains 'fileinfo') {
+$checkFileinfo = "exit(class_exists('finfo') ? 0 : 1);"
+& $php -r $checkFileinfo
+if ($LASTEXITCODE -ne 0) {
     $phpOptions += @('-d', 'extension=fileinfo')
-    $modules = & $php @phpOptions -m
-    if ($LASTEXITCODE -ne 0 -or $modules -notcontains 'fileinfo') {
+    & $php @phpOptions -r $checkFileinfo
+    if ($LASTEXITCODE -ne 0) {
         throw 'PHP Fileinfo could not be loaded. Enable extension=fileinfo in the PHP configuration before starting PickleReserve.'
     }
 }

@@ -10,8 +10,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
-php -r "exit(extension_loaded('fileinfo') ? 0 : 1);" >nul 2>&1
-if errorlevel 1 set "FILEINFO_OPTION=-d extension=fileinfo"
+set "FILEINFO_OPTION="
+php -r "exit(class_exists('finfo') ? 0 : 1);" >nul 2>&1
+if errorlevel 1 (
+    php -d extension=fileinfo -r "exit(class_exists('finfo') ? 0 : 1);"
+    if errorlevel 1 (
+        echo PHP Fileinfo could not be loaded. Enable extension=fileinfo in the PHP configuration before starting PickleReserve.
+        exit /b 1
+    )
+    set "FILEINFO_OPTION=-d extension=fileinfo"
+)
 
 php %FILEINFO_OPTION% -d upload_max_filesize=5M -d post_max_size=12M -S localhost:8000 -t "%DOCUMENT_ROOT%"
 exit /b %ERRORLEVEL%

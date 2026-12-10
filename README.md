@@ -31,11 +31,19 @@ Point the web server at the project's **`public/` directory**. On Windows, run `
 .\serve.cmd
 ```
 
-Open [PickleReserve](http://localhost:8000/) or [sign in](http://localhost:8000/login.php). The launcher uses the absolute path to `public/` based on the script's location, enables Fileinfo when it is not enabled in `php.ini`, and sets the upload limits and private-storage path needed for owner applications. Stop any previous development server on port 8000 before launching it. Do not start this project with a bare `php -S` command: it skips those required PHP settings and owner document uploads will fail validation.
+Open [PickleReserve](http://localhost:8000/) or [sign in](http://localhost:8000/login.php). Use the launcher each time you start the local server. It serves `public/`, checks that PHP can load Fileinfo before starting, and configures the upload limits and private storage used by payment receipts, owner applications, and dispute evidence. If port 8000 already has a development server or the site reports that Fileinfo is disabled, stop that server and restart it with `serve.cmd`.
 
 Existing page and form URLs, including `/admin/dashboard.php`, `/owner/application.php`, and `/player/dashboard.php`, use the same paths. Only static asset URLs have moved. For an isolated review, copy both `public/` and `app/` and supply disposable connection settings in `config/database.php`.
 
 For localhost links, use the URL path relative to the document root. Open `/login.php` or `/player/dashboard.php?view=book`. The `public/` prefix is a filesystem location. Dashboard views use query parameters after the PHP filename.
+
+### PayMongo test checkout
+
+Apply the [PayMongo checkout migration](database/migrations/20261209_paymongo_demo.sql) and then the [Payment Intents migration](database/migrations/20261209_paymongo_payment_intents.sql). In the root `.env`, set `PAYMONGO_SECRET_KEY` and `PAYMONGO_PUBLIC_KEY` to your PayMongo test keys. After holding a court, select Card, GCash, or Maya in PickleReserve. For Card, enter the PayMongo test Visa `4343 4343 4343 4345`, a future expiry such as `12/31`, and a three-digit security code such as `111`. GCash, Maya, and cards requiring 3-D Secure open the payment provider's authorization page. PickleReserve verifies the payment with PayMongo before confirming the reservation. Test deposits stay outside financial reports.
+
+For a hosted app, set `PAYMONGO_RETURN_BASE_URL` to its public HTTPS base URL. For payment verification if a player closes the page, register `/paymongo_webhook.php` on the app's public HTTPS address in PayMongo Test Mode for `payment.paid` and set `PAYMONGO_WEBHOOK_SECRET` to the endpoint's signing secret. The hold-expiry job closes abandoned payment requests when it runs.
+
+Apply the [player refund request migration](database/migrations/20261209_player_refund_requests.sql) to enable **Request Refund** on eligible paid bookings. Players who have not checked in can request a refund until 15 minutes after the scheduled start. The request cancels the reservation and notifies the facility. Test refunds appear on the booking without creating a real refund obligation.
 
 ### If sign-in requires a database upgrade
 

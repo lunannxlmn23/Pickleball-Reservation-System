@@ -8,8 +8,6 @@ const DASHBOARD_MENUS = [
         'applications' => ['Owner Applications', 'briefcase'],
         'listings' => ['Listings', 'building'],
         'users' => ['Users', 'users'],
-        'disputes' => ['Disputes', 'alert-circle'],
-        'payments' => ['Payments', 'credit-card'],
         'platform_rules' => ['Platform Rules', 'shield-check'],
         'audit_log' => ['Audit Log', 'clock'],
         'settings' => ['Settings', 'settings'],
@@ -200,7 +198,7 @@ function dashboardLayoutStart(
     $roleBadge = ucfirst($role);
     $firstName = dashboardFirstName($name);
     $supportCopy = match ($role) {
-        'admin' => 'Review pending applications, disputes, and audit entries from the sidebar. All Admin actions are recorded in the Audit Log.',
+        'admin' => 'Review pending applications, reported reviews, and audit entries from the sidebar. All Admin actions are recorded in the Audit Log.',
         'owner' => 'Manage courts, one-hour schedules, payment verification, and refunds for your assigned facilities.',
         default => 'For court availability or payment destination questions, contact the facility listed in your reservation details.',
     };

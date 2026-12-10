@@ -1,4 +1,49 @@
 <?php
+
+function playerReceiptLinks(int $id, array $booking): void
+{
+    if (!paymentReceiptAvailable($booking['payment_status'] ?? null, !empty($booking['has_receipt']), $booking['demo_paid_at'] ?? null)) {
+        return;
+    }
+    ?>
+    <a class="pr-btn pr-btn--secondary" href="payment_receipt.php?id=<?= $id ?>" target="_blank" rel="noopener">
+        <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?><span>View Receipt</span>
+    </a>
+    <a class="pr-btn pr-btn--secondary" href="payment_receipt.php?id=<?= $id ?>&amp;download=1">
+        <?= pr_icon('download', 'pr-icon pr-icon--sm') ?><span>Download PDF</span>
+    </a>
+    <?php if (!empty($booking['has_receipt'])): ?>
+        <a class="pr-btn pr-btn--ghost" href="payment_receipt.php?id=<?= $id ?>&amp;original=1">
+            <span>Download Uploaded Proof</span>
+        </a>
+    <?php endif; ?>
+    <?php
+}
+
+function playerRefundRequest(int $id, array $data): void
+{
+    $booking = $data['booking'];
+    if (($booking['cancelled_by'] ?? null) === 'player') {
+        $message = $booking['demo_paid_at'] !== null ? 'Test refund request recorded.'
+            : (($booking['refund_done_at'] ?? null) === null ? 'Refund requested. The facility will review it.' : 'Refund recorded by the facility.');
+        echo '<p class="pr-small" role="status">' . playerEscape($message) . '</p>';
+        return;
+    }
+    if (empty($data['canRequestRefund'])) {
+        if (!empty($data['refundWindowClosed'])) {
+            echo '<p class="pr-small">The refund request window has closed.</p>';
+        }
+        return;
+    }
+    ?>
+    <form method="post" action="actions.php" class="pr-form-stack" data-player-action
+        data-player-confirm="Cancel this reservation and request a refund? The court slot will be released.">
+        <?php playerField('request_refund', $id); ?>
+        <p class="pr-small">Request a refund before <strong><?= playerEscape(playerLocal($data['refundCutoff'])->format('M j, g:i A')) ?></strong> (Manila), while you haven’t checked in.</p>
+        <button class="pr-btn pr-btn--secondary" type="submit">Request Refund</button>
+    </form>
+    <?php
+}
 denyDirectAccess(__FILE__);
 
 function playerStatus(string $status): void
@@ -687,7 +732,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
     <?php elseif ($step === 'review'): ?>
         <?php
         ['selected' => $selected, 'court' => $court, 'filters' => $filters, 'rateCents' => $rateCents,
-            'depositCents' => $depositCents, 'percent' => $percent, 'bookingReady' => $bookingReady, 'rules' => $rules] = $data;
+            'depositCents' => $depositCents, 'percent' => $percent, 'bookingReady' => $bookingReady] = $data;
         ?>
         <h1 class="pr-sr-only">Review Your Reservation</h1>
 
@@ -737,12 +782,19 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         <?= pr_icon('info') ?>
                         <div>
                             <strong style="display:block;margin-bottom:2px;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;">Important Reservation Notice</strong>
-                            <span>Your unpaid hold lasts <strong><?= (int) $rules['slot_hold_minutes'] ?> minutes</strong> after you confirm.
-                            <?php if ($depositCents > 0): ?>
-                                Upload your deposit payment receipt before the timer expires. The assigned facility Owner must verify your receipt before the booking becomes Confirmed.
+                            <span>
+                            <?php if ($depositCents > 0 && $data['demoAvailable']): ?>
+                                Complete checkout to confirm your reservation.
+                            <?php elseif ($depositCents > 0): ?>
+                                Upload your deposit receipt for the facility to verify and confirm your booking.
                             <?php else: ?>
                                 No deposit is due for this court. The assigned facility Owner will still confirm your booking.
                             <?php endif; ?></span>
+                            <?php if ($depositCents > 0): ?>
+                                <p class="pr-small" style="margin-top:6px;">Before check-in, request a refund before
+                                    <strong><?= playerEscape(playerLocal(reservationRefundCutoff($selected['start_time']))->format('g:i A')) ?></strong> (Manila).
+                                </p>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -791,15 +843,17 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
 
     <?php elseif ($step === 'pay'): ?>
         <?php ['booking' => $booking, 'instructions' => $instructions] = $data; ?>
-        <h1 class="pr-sr-only">Pay Deposit</h1>
+        <h1 class="pr-checkout-title">Checkout</h1>
 
         <?php
         $expires = strtotime(($booking['hold_expires_at'] ?? '1970-01-01 00:00:00') . ' UTC');
         $live = $booking['reservation_status'] === 'Held' && $expires > time();
+        $inAppCheckout = $live && (float) $booking['deposit_amount_snapshot'] > 0 && $data['demoAvailable'];
         ?>
 
-        <div class="pr-review-columns">
+        <div class="pr-review-columns pr-checkout-columns" <?= $live ? 'data-hold-expires="' . $expires . '"' : '' ?>>
             <section class="pr-card pr-card-body">
+                <?php if (!$inAppCheckout): ?>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
                     <span class="pr-ref-code pr-mono"><?= playerEscape($booking['booking_reference']) ?></span>
                     <?php playerStatus($booking['reservation_status']); ?>
@@ -810,9 +864,96 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
                     <span><?= playerReservationTime($booking) ?> · 60 minutes</span>
                 </p>
+                <?php endif; ?>
 
                 <?php if ($live): ?>
-                    <?php if ((float) $booking['deposit_amount_snapshot'] > 0): ?>
+                    <?php if ($inAppCheckout): ?>
+                        <?php
+                        $publicKey = $data['publicTestKey'];
+                        $legacyCheckout = !$publicKey && str_starts_with($booking['demo_checkout_id'] ?? '', 'cs_');
+                        $paymentMethod = $data['paymentMethod'] ?? 'card';
+                        $paymentStatus = $data['paymentStatus'] ?? null;
+                        $processing = in_array($paymentStatus, ['processing', 'succeeded'], true);
+                        $payLabel = 'Pay ' . playerMoney($booking['deposit_amount_snapshot']);
+                        ?>
+                        <form method="post" action="actions.php" autocomplete="off" data-hold-form
+                            <?= $legacyCheckout ? 'data-player-action' : 'data-paymongo-checkout data-public-key="' . playerEscape($publicKey) . '"' ?>>
+                            <?php playerField('start_demo_checkout', $id); ?>
+                        <section class="pr-checkout-payment" aria-labelledby="checkout-payment-heading">
+                            <h2 class="pr-card-title" id="checkout-payment-heading">Payment method</h2>
+                            <p class="pr-small pr-payment-provider"><?= pr_icon('shield-check', 'pr-icon pr-icon--sm') ?> Processed by PayMongo · Test payment, no charge</p>
+                            <?php if (!$legacyCheckout): ?>
+                                <p class="pr-payment-feedback" role="alert" tabindex="-1" data-payment-feedback hidden></p>
+                                <fieldset class="pr-payment-options">
+                                    <legend class="pr-sr-only">Payment method</legend>
+                                    <div class="pr-payment-group">
+                                    <label class="pr-payment-option">
+                                        <input type="radio" value="card" name="checkout_method" <?= $paymentMethod === 'card' ? 'checked' : '' ?>>
+                                        <span class="pr-payment-option-copy"><strong>Credit or debit card</strong></span>
+                                        <span class="pr-payment-logos">
+                                            <span class="pr-payment-logo"><img src="../assets/images/payments/visa.svg" alt="Visa" width="30" height="19"></span>
+                                            <span class="pr-payment-logo"><img src="../assets/images/payments/mastercard.svg" alt="Mastercard" width="30" height="19"></span>
+                                        </span>
+                                    </label>
+                                <fieldset class="pr-payment-card-fields" data-card-fields <?= $paymentMethod === 'card' ? '' : 'hidden disabled' ?>>
+                                    <legend class="pr-sr-only">Test card details</legend>
+                                    <label class="pr-field pr-payment-card-number">
+                                        <span>Card number</span>
+                                        <input class="pr-input" data-card-number inputmode="numeric" autocomplete="off" maxlength="19" placeholder="•••• •••• •••• ••••" required>
+                                    </label>
+                                    <label class="pr-field">
+                                        <span>Expiry date</span>
+                                        <input class="pr-input" data-card-expiry inputmode="numeric" autocomplete="off" maxlength="7" placeholder="MM / YY" required>
+                                    </label>
+                                    <label class="pr-field">
+                                        <span>Security code</span>
+                                        <input class="pr-input" data-card-cvc inputmode="numeric" autocomplete="off" maxlength="3" placeholder="•••" required>
+                                    </label>
+                                </fieldset>
+                                    </div>
+                                    <label class="pr-payment-option pr-payment-group">
+                                        <input type="radio" value="gcash" name="checkout_method" <?= $paymentMethod === 'gcash' ? 'checked' : '' ?>>
+                                        <span class="pr-payment-option-copy"><strong>GCash</strong><small>Pay with your GCash wallet</small></span>
+                                        <span class="pr-payment-logo pr-payment-logo--wallet"><img src="../assets/images/payments/gcash.svg" alt="" width="64" height="20"></span>
+                                    </label>
+                                    <label class="pr-payment-option pr-payment-group">
+                                        <input type="radio" value="paymaya" name="checkout_method" <?= $paymentMethod === 'paymaya' ? 'checked' : '' ?>>
+                                        <span class="pr-payment-option-copy"><strong>Maya</strong><small>Pay with your Maya wallet</small></span>
+                                        <span class="pr-payment-logo pr-payment-logo--wallet pr-payment-logo--maya"><img src="../assets/images/payments/maya.svg" alt="" width="56" height="20"></span>
+                                    </label>
+                                </fieldset>
+                                <div class="pr-wallet-instructions" data-wallet-instructions <?= $paymentMethod === 'card' ? 'hidden' : '' ?>>
+                                    <?= pr_icon('info', 'pr-icon pr-icon--sm') ?>
+                                    <p>Review the amount and authorize in <strong data-wallet-name><?= $paymentMethod === 'paymaya' ? 'Maya' : 'GCash' ?></strong>. You’ll return here to check your booking.</p>
+                                </div>
+                            <?php endif; ?>
+                            <?php if (!$data['demoKeyReady'] || (!$legacyCheckout && !$publicKey)): ?>
+                                <p class="pr-small" role="status">Payment checkout is currently unavailable.</p>
+                            <?php elseif ($data['demoMessage'] !== null): ?>
+                                <p class="pr-wallet-instructions" role="status"><?= playerEscape($data['demoMessage']) ?></p>
+                            <?php endif; ?>
+                        </section>
+                            <div class="pr-form-actions pr-checkout-form">
+                                <?php if ($booking['demo_checkout_id'] !== null): ?>
+                                    <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book', ['step' => 'pay', 'id' => $id, 'payment' => 'return', 'method' => $paymentMethod]) ?>">Check Payment Status</a>
+                                <?php else: ?>
+                                    <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('reservations', ['id' => $id]) ?>">View Reservation</a>
+                                <?php endif; ?>
+                                <button class="pr-btn pr-btn--primary" type="submit" <?= $data['demoKeyReady'] && ($legacyCheckout || $publicKey) && !$processing ? '' : 'disabled' ?>>
+                                    <?= pr_icon('credit-card', 'pr-icon pr-icon--sm') ?>
+                                    <span data-payment-button-label data-card-label="<?= playerEscape($payLabel) ?>">
+                                        <?= match (true) {
+                                            $processing => 'Awaiting confirmation',
+                                            $legacyCheckout => 'Resume Checkout',
+                                            $paymentMethod === 'gcash' => 'Continue to GCash',
+                                            $paymentMethod === 'paymaya' => 'Continue to Maya',
+                                            default => $payLabel,
+                                        } ?>
+                                    </span>
+                                </button>
+                            </div>
+                        </form>
+                    <?php elseif ((float) $booking['deposit_amount_snapshot'] > 0): ?>
                         <div class="pr-notice pr-notice--info" style="margin-top:18px;">
                             <?= pr_icon('credit-card') ?>
                             <div>
@@ -821,7 +962,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                             </div>
                         </div>
 
-                        <form method="post" action="actions.php" enctype="multipart/form-data" class="pr-form-stack" style="margin-top:18px;" data-player-action data-receipt-form>
+                        <form method="post" action="actions.php" enctype="multipart/form-data" class="pr-form-stack" style="margin-top:18px;" data-player-action data-hold-form>
                             <?php playerField('submit_receipt', $id); ?>
                             <label class="pr-field">
                                 <span>Payment Method</span>
@@ -867,19 +1008,22 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 <?php endif; ?>
             </section>
 
-            <section class="pr-card pr-card-body">
-                <h2 class="pr-card-title" style="margin-bottom:12px;"><?= pr_icon('clock') ?><span>Hold &amp; Deposit Summary</span></h2>
-                <?php if ($live): ?>
-                    <div class="pr-countdown" style="margin-bottom:14px;">
-                        <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
-                        <span>Time remaining: <strong data-hold-expires="<?= $expires ?>"></strong></span>
+            <section class="pr-card pr-card-body pr-checkout-summary">
+                <h2 class="pr-card-title" style="margin-bottom:12px;"><span>Order Summary</span></h2>
+                <?php if ($inAppCheckout): ?>
+                    <div class="pr-checkout-reservation">
+                        <?php playerCourtMedia($booking, false); ?>
+                        <p class="pr-small"><?= playerReservationTime($booking) ?> · 60 minutes</p>
+                        <span class="pr-ref-code pr-mono"><?= playerEscape($booking['booking_reference']) ?></span>
                     </div>
-                    <p class="pr-small" style="margin-bottom:14px;">Hold expires at <strong><?= playerEscape(playerLocal($booking['hold_expires_at'])->format('g:i:s A')) ?></strong> (Manila)</p>
+                <?php endif; ?>
+                <?php if ($live): ?>
                     <dl class="pr-breakdown">
-                        <dt>Hourly rate</dt><dd><?= playerMoney($booking['agreed_amount']) ?></dd>
-                        <dt>Deposit (<?= (int) $booking['deposit_percent_snapshot'] ?>%)</dt><dd><?= playerMoney($booking['deposit_amount_snapshot']) ?></dd>
-                        <dt class="pr-breakdown-total">Remaining balance</dt>
-                        <dd class="pr-breakdown-total"><?= playerMoney(playerFormatMoneyCents(playerAmountCents($booking['agreed_amount']) - playerAmountCents($booking['deposit_amount_snapshot']))) ?></dd>
+                        <dt>Reservation total</dt><dd><?= playerMoney($booking['agreed_amount']) ?></dd>
+                        <dt>Balance after deposit</dt>
+                        <dd><?= playerMoney(playerFormatMoneyCents(playerAmountCents($booking['agreed_amount']) - playerAmountCents($booking['deposit_amount_snapshot']))) ?></dd>
+                        <dt class="pr-breakdown-total">Due now (<?= (int) $booking['deposit_percent_snapshot'] ?>% deposit)</dt>
+                        <dd class="pr-breakdown-total"><?= playerMoney($booking['deposit_amount_snapshot']) ?></dd>
                     </dl>
                 <?php else: ?>
                     <p class="pr-small">Current status: <strong><?= playerEscape($booking['reservation_status']) ?></strong></p>
@@ -892,10 +1036,13 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         $booking = $data['booking'];
         $isConfirmed = $booking['reservation_status'] === 'Confirmed';
         $isPending = $booking['reservation_status'] === 'Pending';
+        $isDemoPaid = $booking['demo_paid_at'] !== null;
         $heroTitle = $isConfirmed ? 'Reservation Confirmed!' : ($isPending ? 'Reservation Submitted!' : 'Reservation Status');
-        $heroSubtitle = $isConfirmed
+        $heroSubtitle = $isDemoPaid
+            ? 'PayMongo verified your test deposit. No money was charged.'
+            : ($isConfirmed
             ? 'Your pickleball court reservation has been verified and confirmed.'
-            : ($isPending ? 'Your payment receipt was submitted and is awaiting Owner verification before confirmation.' : 'Review the current status of your reservation below.');
+            : ($isPending ? 'Your payment receipt was submitted and is awaiting Owner verification before confirmation.' : 'Review the current status of your reservation below.'));
         ?>
         <div class="pr-confirm-wrap">
             <h1 class="pr-sr-only"><?= playerEscape($heroTitle) ?></h1>
@@ -938,14 +1085,19 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         </div>
                         <div class="pr-meta-tile">
                             <span><?= pr_icon('shield-check', 'pr-icon pr-icon--sm') ?>Payment</span>
-                            <strong><?= playerEscape($booking['payment_status'] ?? 'Recorded') ?></strong>
-                            <small><?= $isPending ? 'Owner review pending' : 'Current status' ?></small>
+                            <strong><?= playerEscape($isDemoPaid ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'Recorded')) ?></strong>
+                            <?php if ($isDemoPaid): ?>
+                                <small><?= playerMoney(playerFormatMoneyCents(playerAmountCents($booking['agreed_amount']) - playerAmountCents($booking['deposit_amount_snapshot']))) ?> balance remaining</small>
+                            <?php else: ?>
+                                <small><?= $isPending ? 'Owner review pending' : 'Current status' ?></small>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
             </section>
 
             <div class="pr-step-actions" style="justify-content:center;margin-top:20px;">
+                <?php playerReceiptLinks($id, $booking); ?>
                 <a class="pr-btn pr-btn--primary" href="<?= playerUrl('reservations') ?>">
                     <span>View My Reservations</span>
                     <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
@@ -955,6 +1107,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     <span>Back to Dashboard</span>
                 </a>
             </div>
+            <?php playerRefundRequest($id, $data); ?>
         </div>
     <?php endif; ?>
 
@@ -1048,7 +1201,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     <dt>Schedule (Manila)</dt><dd class="pr-mono"><?= playerReservationTime($booking) ?></dd>
                     <dt>Hourly Rate</dt><dd class="pr-mono"><?= playerMoney($booking['agreed_amount']) ?></dd>
                     <dt>Deposit Snapshot</dt><dd class="pr-mono"><?= playerMoney($booking['deposit_amount_snapshot']) ?></dd>
-                    <dt>Payment Status</dt><dd><?= playerEscape($booking['payment_status'] ?? 'No payment recorded') ?></dd>
+                    <dt>Payment Status</dt><dd><?= playerEscape($booking['demo_paid_at'] !== null ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'No payment recorded')) ?></dd>
                     <?php foreach (['rejection_reason' => 'Rejection Reason', 'cancellation_reason' => 'Cancellation Reason', 'cancellation_policy_snapshot' => 'Booking Terms'] as $key => $label): ?>
                         <?php if (!empty($booking[$key])): ?>
                             <dt><?= $label ?></dt><dd><?= playerEscape($booking[$key]) ?></dd>
@@ -1057,12 +1210,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 </dl>
 
                 <div class="pr-step-actions">
-                    <?php if ($booking['has_receipt']): ?>
-                        <a class="pr-btn pr-btn--secondary" href="payment_receipt.php?id=<?= $id ?>">
-                            <?= pr_icon('download', 'pr-icon pr-icon--sm') ?>
-                            <span>View Receipt</span>
-                        </a>
-                    <?php endif; ?>
+                    <?php playerReceiptLinks($id, $booking); ?>
                     <?php if ($booking['reservation_status'] === 'Held' && $booking['hold_expires_at'] > gmdate('Y-m-d H:i:s') && (float) $booking['deposit_amount_snapshot'] > 0): ?>
                         <a class="pr-btn pr-btn--primary" href="<?= playerUrl('book', ['step' => 'pay', 'id' => $id]) ?>">
                             <?= pr_icon('upload', 'pr-icon pr-icon--sm') ?>
@@ -1070,22 +1218,45 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         </a>
                     <?php endif; ?>
                 </div>
+                <?php playerRefundRequest($id, $data); ?>
 
                 <?php if (!empty($bookingReview)): ?>
-                    <section><h2>Your review</h2>
-                        <?php if ($bookingReview['decision'] === 'hidden'): ?><p>An Admin hid this review after moderation.</p>
-                        <?php else: ?><p><?= (int) $bookingReview['rating'] ?>/5 · <?= nl2br(playerEscape($bookingReview['body'])) ?></p>
-                            <?php if ($bookingReview['owner_reply'] !== null): ?><p>Owner reply · <?= nl2br(playerEscape($bookingReview['owner_reply'])) ?></p><?php endif; ?>
+                    <section class="pr-player-review-box">
+                        <h2>Your review</h2>
+                        <?php if ($bookingReview['decision'] === 'hidden'): ?>
+                            <p>An Admin hid this review after moderation.</p>
+                        <?php else: ?>
+                            <?php $reviewScore = max(1, min(5, (int) $bookingReview['rating'])); ?>
+                            <div class="pr-stars" role="img" aria-label="<?= $reviewScore ?> out of 5 stars" style="margin:6px 0 8px;">
+                                <?php for ($s = 1; $s <= 5; ++$s): ?>
+                                    <?= pr_icon($s <= $reviewScore ? 'star-filled' : 'star', 'pr-icon pr-icon--sm' . ($s > $reviewScore ? ' is-empty' : '')) ?>
+                                <?php endfor; ?>
+                                <span class="pr-small pr-mono" style="margin-left:6px;color:var(--pr-muted);"><?= $reviewScore ?>/5</span>
+                            </div>
+                            <?php if (trim((string) ($bookingReview['body'] ?? '')) !== ''): ?>
+                                <p><?= nl2br(playerEscape($bookingReview['body'])) ?></p>
+                            <?php endif; ?>
+                            <?php if ($bookingReview['owner_reply'] !== null): ?><p class="pr-small" style="margin-top:6px;padding-left:10px;border-left:2px solid var(--pr-forest);"><strong>Owner reply:</strong> <?= nl2br(playerEscape($bookingReview['owner_reply'])) ?></p><?php endif; ?>
                         <?php endif; ?>
                     </section>
                 <?php elseif (!empty($canReview)): ?>
                     <form method="post" action="actions.php" class="pr-form-stack" data-player-action>
                         <?php playerField('submit_review', $id); ?>
-                        <label class="pr-field"><span>Rating</span><select class="pr-select" name="rating" required>
-                            <option value="">Select a rating</option>
-                            <?php for ($score = 1; $score <= 5; ++$score): ?><option value="<?= $score ?>"><?= $score ?>/5</option><?php endfor; ?>
-                        </select></label>
-                        <label class="pr-field"><span>Review</span><textarea class="pr-textarea" name="body" maxlength="1000" required></textarea></label>
+                        <fieldset class="pr-field pr-star-fieldset" data-star-field>
+                            <legend class="pr-star-legend">Rating</legend>
+                            <div class="pr-star-input-row">
+                                <div class="pr-star-picker" role="radiogroup" aria-label="Select a star rating">
+                                    <?php for ($score = 5; $score >= 1; --$score): ?>
+                                        <input class="pr-sr-only" type="radio" id="review-rating-<?= $id ?>-<?= $score ?>" name="rating" value="<?= $score ?>" required>
+                                        <label class="pr-star-option" for="review-rating-<?= $id ?>-<?= $score ?>" data-star-value="<?= $score ?>" title="<?= $score ?> <?= $score === 1 ? 'star' : 'stars' ?>" aria-label="<?= $score ?> out of 5 stars">
+                                            <?= pr_icon('star-filled', 'pr-icon') ?>
+                                        </label>
+                                    <?php endfor; ?>
+                                </div>
+                                <span class="pr-star-caption pr-small" data-star-caption>Select a rating</span>
+                            </div>
+                        </fieldset>
+                        <label class="pr-field"><span>Review <span class="pr-small" style="font-weight:400;color:var(--pr-muted);">(optional)</span></span><textarea class="pr-textarea" name="body" maxlength="1000" placeholder="Share your experience (optional)…"></textarea></label>
                         <button class="pr-btn pr-btn--primary" type="submit">Submit review</button>
                     </form>
                 <?php endif; ?>

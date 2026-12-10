@@ -75,7 +75,7 @@ function ownerFirstFacilityApplication(mysqli $db, int $ownerId, bool $lock = fa
     if (ownerRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1' . $assignmentLock, [$ownerId])) {
         return null;
     }
-    return ownerRows($db, "SELECT a.application_id, a.business_name FROM owner_applications a
+    return ownerRows($db, "SELECT a.application_id, a.business_name, a.business_address, a.contact_number FROM owner_applications a
         WHERE a.user_id = ? AND a.application_status = 'approved' AND " . completeOwnerApplicationCondition() .
         " AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.target_type = 'owner_application'
             AND l.target_id = a.application_id AND l.action_name = 'provision_application_facility')" .
@@ -90,20 +90,44 @@ function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
     if ($application === null) {
         throw new OwnerError('First facility setup requires an approved application and no previous assignment.', 409);
     }
-    $address = ownerText('address', 500);
+    $postedAddress = trim(postString('address'));
+    $address = $postedAddress !== '' ? ownerText('address', 500) : trim((string) ($application['business_address'] ?? ''));
+    if ($address === '' || mb_strlen($address, 'UTF-8') > 500) {
+        throw new OwnerError('Your registered business address is missing. Contact an Admin for assistance.', 400);
+    }
     $type = postString('facility_type');
+    if (!in_array($type, ['Public', 'Private'], true)) {
+        throw new OwnerError('Select the facility classification.', 400);
+    }
     $barangay = ownerInteger($_POST['barangay_id'] ?? null);
-    if ($barangay === null || !in_array($type, ['Public', 'Private'], true)
-        || !ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
-        throw new OwnerError('Select a valid barangay and the actual facility classification.', 400);
+    if ($barangay !== null) {
+        if (!ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
+            throw new OwnerError('Select a valid barangay.', 400);
+        }
+    } else {
+        $allBarangays = ownerRows($db, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY barangay_id', []);
+        foreach ($allBarangays as $bRow) {
+            if ($bRow['barangay_name'] !== '' && stripos($address, (string) $bRow['barangay_name']) !== false) {
+                $barangay = (int) $bRow['barangay_id'];
+                break;
+            }
+        }
+        if ($barangay === null && $allBarangays) {
+            $barangay = (int) $allBarangays[0]['barangay_id'];
+        }
+        if ($barangay === null) {
+            throw new OwnerError('No barangay record is configured in the system. Contact an Admin.', 503);
+        }
     }
     $name = $application['business_name'];
+    $contact = trim((string) ($application['contact_number'] ?? ''));
+    $contactValue = ($contact !== '' && strlen($contact) <= 20) ? $contact : null;
     if (ownerRows($db, 'SELECT facility_id FROM facilities WHERE barangay_id = ?
         AND facility_name = ? AND address = ? LIMIT 1 FOR UPDATE', [$barangay, $name, $address])) {
         throw new OwnerError('This facility is already listed. Ask an Admin to verify the assignment.', 409);
     }
-    $db->execute_query("INSERT INTO facilities (barangay_id, facility_name, address, facility_type, listing_status)
-        VALUES (?, ?, ?, ?, 'Pending Approval')", [$barangay, $name, $address, $type]);
+    $db->execute_query("INSERT INTO facilities (barangay_id, facility_name, address, facility_type, contact_number, listing_status)
+        VALUES (?, ?, ?, ?, ?, 'Pending Approval')", [$barangay, $name, $address, $type, $contactValue]);
     $facility = (int) $db->insert_id;
     $db->execute_query("INSERT INTO facility_owners (facility_id, owner_id, assignment_status) VALUES (?, ?, 'Active')",
         [$facility, $ownerId]);

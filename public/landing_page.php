@@ -103,17 +103,21 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
                         </div>
                     </article>
 
-                    <article class="feature-card text-card">
-                        <span class="feature-icon-box"><?= pr_icon('calendar', 'icon') ?></span>
-                        <div class="text-card-body">
+                    <article class="feature-card feature-card-image">
+                        <div class="feature-media">
+                            <img src="assets/images/pickleball_availability.jpg" alt="Pickleball paddle and yellow ball on an outdoor court at sunset">
+                        </div>
+                        <div class="card-copy">
                             <h3>Live Availability</h3>
                             <p>See open one-hour time slots across published facilities in Manila time without guesswork or back-and-forth calls.</p>
                         </div>
                     </article>
 
-                    <article class="feature-card text-card">
-                        <span class="feature-icon-box"><?= pr_icon('court', 'icon') ?></span>
-                        <div class="text-card-body">
+                    <article class="feature-card feature-card-image">
+                        <div class="feature-media">
+                            <img src="assets/images/pickleball_tracking.jpg" alt="Players sitting courtside with pickleball paddles ready for their match">
+                        </div>
+                        <div class="card-copy">
                             <h3>Reservation Tracking</h3>
                             <p>Monitor active holds, submit deposit receipts securely, and view your full booking history from one player dashboard.</p>
                         </div>

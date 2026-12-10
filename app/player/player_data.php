@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../shared/auth.php';
 require_once __DIR__ . '/../shared/barangays.php';
+require_once __DIR__ . '/../shared/refund_policy.php';
 denyDirectAccess(__FILE__);
 
 final class PlayerError extends RuntimeException {}
@@ -69,7 +70,8 @@ function playerSchemaCapabilities(mysqli $db): array
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
             AND TABLE_NAME IN ('reservations', 'courts', 'court_photos', 'court_schedules', 'platform_settings', 'disputes',
-                'facility_payment_instructions', 'player_notification_preferences', 'reservation_reviews', 'review_reports')")->fetch_all(MYSQLI_ASSOC);
+                'facility_payment_instructions', 'player_notification_preferences', 'reservation_reviews', 'review_reports',
+                'paymongo_demo_checkouts')")->fetch_all(MYSQLI_ASSOC);
     $columns = [];
     foreach ($rows as $row) {
         $columns[$row['TABLE_NAME']][$row['COLUMN_NAME']] = $row['COLUMN_TYPE'];
@@ -87,6 +89,13 @@ function playerSchemaCapabilities(mysqli $db): array
 function playerHasColumn(array $schema, string $table, string $column): bool
 {
     return isset($schema['columns'][$table][$column]);
+}
+
+function playerRefundRequestsAvailable(array $schema): bool
+{
+    return str_contains($schema['columns']['reservations']['cancelled_by'] ?? '', "'player'")
+        && playerHasColumn($schema, 'reservations', 'refund_required_at')
+        && playerHasColumn($schema, 'reservations', 'refund_done_at');
 }
 
 function playerReservationAudit(mysqli $db, ?int $actor, string $action, int $reservationId, ?string $previous, string $status): void
@@ -216,19 +225,26 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
     $depositPercent = playerHasColumn($schema, 'reservations', 'deposit_percent_snapshot') ? 'r.deposit_percent_snapshot' : 'NULL';
     $policy = playerHasColumn($schema, 'reservations', 'cancellation_policy_snapshot') ? 'r.cancellation_policy_snapshot' : 'NULL';
     $rejection = playerHasColumn($schema, 'reservations', 'rejection_reason') ? 'r.rejection_reason' : 'NULL';
+    $refundFields = playerRefundRequestsAvailable($schema) ? 'r.cancelled_by, r.refund_done_at' : 'NULL AS cancelled_by, NULL AS refund_done_at';
     $photoColumn = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
+    $demoJoin = playerHasColumn($schema, 'paymongo_demo_checkouts', 'checkout_id');
+    $demoId = playerHasColumn($schema, 'paymongo_demo_checkouts', 'intent_id') ? 'COALESCE(d.intent_id, d.checkout_id)' : 'd.checkout_id';
+    $demoFields = $demoJoin ? "$demoId AS demo_checkout_id, d.paid_at AS demo_paid_at, d.payment_method AS demo_method"
+        : 'NULL AS demo_checkout_id, NULL AS demo_paid_at, NULL AS demo_method';
+    $demoTable = $demoJoin ? 'LEFT JOIN paymongo_demo_checkouts d ON d.reservation_id=r.reservation_id' : '';
     return $db->execute_query("SELECT r.reservation_id, r.booking_reference, r.reservation_status,
             $agreedAmount AS agreed_amount, $depositAmount AS deposit_amount_snapshot, $holdExpires AS hold_expires_at,
             $depositPercent AS deposit_percent_snapshot, $policy AS cancellation_policy_snapshot,
-            $rejection AS rejection_reason, r.cancellation_reason,
+            $rejection AS rejection_reason, r.cancellation_reason, $refundFields,
             f.facility_name, f.facility_id, f.address, f.facility_type, f.description, c.court_name, $photoColumn AS photo_path, s.start_time, s.end_time,
-            p.payment_status, p.amount AS recorded_payment, p.receipt_path IS NOT NULL AS has_receipt, t.check_in
+            p.payment_status, p.amount AS recorded_payment, p.receipt_path IS NOT NULL AS has_receipt, t.check_in, $demoFields
         FROM reservations r
         JOIN court_schedules s ON s.schedule_id = r.schedule_id
         JOIN courts c ON c.court_id = s.court_id
         JOIN facilities f ON f.facility_id = c.facility_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
+        $demoTable
         WHERE r.player_id = ? AND LOCATE(?, c.court_name)>0 AND (?='' OR r.reservation_status=?)
             AND (? IS NULL OR r.reservation_id=?)
         ORDER BY s.start_time DESC, r.reservation_id DESC LIMIT ? OFFSET ?",

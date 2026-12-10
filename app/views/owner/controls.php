@@ -165,31 +165,19 @@ function ownerCourtForm(
         <?php if ($isFirstSetup): ?>
             <div class="pr-form-section">
                 <div class="pr-form-section-head">
-                    <h3 class="pr-form-section-title">1. Facility Location</h3>
+                    <h3 class="pr-form-section-title">1. Facility Setup</h3>
                     <span class="pr-tag"><?= ownerEscape($setupApplication['business_name']) ?></span>
                 </div>
-                <div class="pr-form-grid-2">
-                    <label class="pr-field">
-                        <span>Barangay (Sogod)</span>
-                        <select class="pr-select" name="barangay_id" required>
-                            <option value="">Choose barangay</option>
-                            <?php foreach ($barangays as $b): ?>
-                                <option value="<?= (int) $b['barangay_id'] ?>"><?= ownerEscape($b['barangay_name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
-                    <label class="pr-field">
-                        <span>Classification</span>
-                        <select class="pr-select" name="facility_type" required>
-                            <option value="">Choose type</option>
-                            <option value="Public">Public</option>
-                            <option value="Private">Private</option>
-                        </select>
-                    </label>
-                </div>
+                <?php if (!empty($setupApplication['business_address'])): ?>
+                    <p class="pr-small" style="margin:0 0 10px;">Registered address: <strong><?= ownerEscape($setupApplication['business_address']) ?></strong></p>
+                <?php endif; ?>
                 <label class="pr-field">
-                    <span>Address</span>
-                    <input class="pr-input" name="address" maxlength="500" placeholder="Street, purok, or landmark" required>
+                    <span>Facility Classification</span>
+                    <select class="pr-select" name="facility_type" required>
+                        <option value="">Choose type</option>
+                        <option value="Public">Public</option>
+                        <option value="Private">Private</option>
+                    </select>
                 </label>
             </div>
         <?php endif; ?>

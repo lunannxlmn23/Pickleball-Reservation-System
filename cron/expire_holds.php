@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../app/shared/job_runtime.php';
 reportJobFailures('Reservation hold expiry');
-require_once __DIR__ . '/../app/player/player_data.php';
+require_once __DIR__ . '/../app/player/paymongo_demo.php';
 
 $db = playerDb();
 $expired = 0;
@@ -36,4 +36,5 @@ do {
     }
 } while (count($holds) === 100);
 
+paymongoDemoCloseExpired($db);
 echo 'Expired ' . $expired . " unpaid reservation hold(s).\n";

@@ -1,7 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../app/player/player_data.php';
-require_once __DIR__ . '/../../app/shared/private_storage.php';
+require_once __DIR__ . '/../../app/shared/payment_receipt.php';
 requireRouteRole('player', __FILE__);
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
@@ -14,18 +14,15 @@ try {
     if ($id === false) throw new PlayerError('Receipt not found.', 404);
     $db = playerDb();
     $player = playerId($db);
-    $row = $db->execute_query('SELECT p.receipt_path FROM payments p JOIN reservations r ON r.reservation_id=p.reservation_id
-        WHERE r.reservation_id=? AND r.player_id=?', [$id,$player])->fetch_assoc();
-    $key = (string) ($row['receipt_path'] ?? '');
-    if (!str_starts_with($key,'payment-receipts/')) throw new PlayerError('Receipt not found.',404);
-    $file = privateStoredFile($key);
-    header('Content-Type: ' . $file['mime']);
-    header('Content-Disposition: attachment; filename="receipt-' . $id . '.' . pathinfo($file['path'],PATHINFO_EXTENSION) . '"');
-    readfile($file['path']);
-} catch (PlayerError|PrivateStorageError $error) {
+    $row = paymentReceiptRow($db, $id, $player, 'player');
+    sendPaymentReceipt($row, ($_GET['download'] ?? null) === '1', ($_GET['original'] ?? null) === '1');
+} catch (PlayerError|PrivateStorageError|PaymentReceiptError $error) {
     http_response_code($error->getCode());
+    header('Content-Type: text/plain; charset=UTF-8');
     echo $error->getMessage();
 } catch (Throwable $error) {
     http_response_code(503);
+    header('Content-Type: text/plain; charset=UTF-8');
+    error_log('PickleReserve receipt error (' . get_class($error) . ').');
     echo 'Receipt unavailable.';
 }

@@ -4,10 +4,16 @@ require_once __DIR__ . '/notifications.php';
 
 final class ReviewError extends RuntimeException {}
 
-function reviewText(string $field, int $limit, string $label): string
+function reviewText(string $field, int $limit, string $label, bool $optional = false): string
 {
     $value = trim(postString($field));
-    if ($value === '' || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $limit
+    if ($value === '') {
+        if ($optional) {
+            return '';
+        }
+        throw new ReviewError("Enter $label of 1 to $limit characters.", 400);
+    }
+    if (!mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $limit
         || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value)) {
         throw new ReviewError("Enter $label of 1 to $limit characters.", 400);
     }
