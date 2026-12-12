@@ -203,6 +203,7 @@ $applicationLabel = $role === 'player'
         event.preventDefault();
         const button = form.querySelector('button[type="submit"]');
         button.disabled = true;
+        button.classList.add('is-loading');
         if (feedback) feedback.hidden = true;
         try {
             const response = await fetch(form.getAttribute('action'), {
@@ -223,6 +224,7 @@ $applicationLabel = $role === 'player'
             if (feedbackText) feedbackText.textContent = msg;
             if (feedback) feedback.hidden = false;
             button.disabled = false;
+            button.classList.remove('is-loading');
         }
     });
 </script>

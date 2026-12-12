@@ -44,7 +44,7 @@ final class RouteFixtureDatabase
         global $fixture;
         $sql = preg_replace('/\s+/', ' ', trim($sql));
         if ((($fixture['missing_notifications'] ?? false) && str_contains($sql, 'FROM notifications'))
-            || (($fixture['missing_disputes'] ?? false) && str_contains($sql, 'FROM disputes'))
+            || (($fixture['missing_reports'] ?? false) && str_contains($sql, 'FROM review_reports'))
             || (($fixture['missing_audit'] ?? false) && str_contains($sql, 'FROM audit_logs'))
             || (($fixture['missing_settings'] ?? false) && str_contains($sql, 'FROM platform_settings'))) {
             throw new RouteFixtureSqlException('Synthetic missing table', 1146);
@@ -77,8 +77,14 @@ final class RouteFixtureDatabase
                 'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1')) {
             $rows = !empty($fixture['unassigned']) ? [] : [['facility_owner_id' => 1]];
-        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name FROM owner_applications a')) {
-            $rows = !empty($fixture['setup_application']) ? [['application_id' => 1, 'business_name' => 'Synthetic Approved Facility']] : [];
+        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name, a.business_address, a.contact_number FROM owner_applications a')) {
+            if ($args !== [1] || !str_contains($sql, 'a.user_id = ?') || !str_contains($sql, "a.application_status = 'approved'")) {
+                throw new LogicException('First-court setup must use the signed-in Owner’s approved application.');
+            }
+            $rows = !empty($fixture['setup_application']) ? [[
+                'application_id' => 1, 'business_name' => 'Synthetic Approved Facility',
+                'business_address' => 'Synthetic address', 'contact_number' => '555 0100',
+            ]] : [];
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00', 'deposit_percent' => null]];

@@ -69,6 +69,15 @@
     --pr-shadow-sm: 0 2px 10px rgba(11, 48, 34, 0.045);
     --pr-shadow-md: 0 12px 28px rgba(11, 48, 34, 0.12);
     --pr-ring: 0 0 0 3px rgba(14, 59, 42, 0.16);
+
+    /* Unified Motion System */
+    --pr-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --pr-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --pr-dur-micro: 150ms;
+    --pr-dur-hover: 180ms;
+    --pr-dur-overlay: 220ms;
+    --pr-dur-enter: 300ms;
+    --pr-stagger: 40ms;
 }
 
 *, *::before, *::after {
@@ -257,7 +266,30 @@ a:hover {
     font-size: 13.5px;
     font-weight: 500;
     text-decoration: none;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        color var(--pr-dur-hover) var(--pr-ease-standard),
+        transform var(--pr-dur-micro) var(--pr-ease-standard);
+}
+
+.pr-dashboard-shell .sidebar-nav a::after {
+    content: '';
+    position: absolute;
+    top: 7px;
+    right: 0;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 3px 0 0 3px;
+    background: var(--pr-sidebar-accent);
+    opacity: 0;
+    transform: scaleY(0.35);
+    transition:
+        opacity var(--pr-dur-hover) var(--pr-ease-out),
+        transform var(--pr-dur-hover) var(--pr-ease-out);
+}
+
+.pr-dashboard-shell .sidebar-nav a .pr-icon {
+    transition: transform var(--pr-dur-micro) var(--pr-ease-out), color var(--pr-dur-hover) var(--pr-ease-standard);
 }
 
 .pr-dashboard-shell .sidebar-nav a:hover {
@@ -265,11 +297,23 @@ a:hover {
     color: #FFFFFF;
 }
 
+.pr-dashboard-shell .sidebar-nav a:hover .pr-icon {
+    transform: translateX(1.5px);
+}
+
+.pr-dashboard-shell .sidebar-nav a:active {
+    transform: scale(0.99);
+}
+
 .pr-dashboard-shell .sidebar-nav a.active {
     background: var(--pr-sidebar-active);
     color: #FFFFFF;
     font-weight: 600;
-    box-shadow: inset -3px 0 0 var(--pr-sidebar-accent);
+}
+
+.pr-dashboard-shell .sidebar-nav a.active::after {
+    opacity: 1;
+    transform: scaleY(1);
 }
 
 .pr-dashboard-shell .sidebar-nav a.active .pr-icon {
@@ -531,6 +575,11 @@ a:hover {
     background: var(--pr-surface);
     box-shadow: var(--pr-shadow-md);
     color: var(--pr-ink);
+    transform-origin: top right;
+}
+
+.pr-tool-popover[open] > .pr-popover-card {
+    animation: prPopoverIn var(--pr-dur-overlay) var(--pr-ease-out);
 }
 
 .pr-popover-card strong {
@@ -569,6 +618,7 @@ a:hover {
     border: 1px solid transparent;
     display: grid;
     gap: 8px;
+    transition: background-color var(--pr-dur-hover) var(--pr-ease-standard), border-color var(--pr-dur-hover) var(--pr-ease-standard);
 }
 
 .pr-notif-list li.is-unread {
@@ -951,12 +1001,38 @@ a:hover {
     cursor: pointer;
     text-decoration: none;
     white-space: nowrap;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard),
+        transform var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-btn:active:not(:disabled) {
+    transform: translateY(0.5px) scale(0.985);
 }
 
 .pr-btn:disabled {
-    opacity: 0.52;
+    opacity: 0.56;
     cursor: not-allowed;
+}
+
+.pr-btn.is-loading {
+    position: relative;
+    cursor: wait;
+}
+
+.pr-btn.is-loading::before {
+    content: '';
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    display: inline-block;
+    flex: 0 0 auto;
+    animation: prSpin 0.65s linear infinite;
 }
 
 .pr-btn--sm {
@@ -975,6 +1051,7 @@ a:hover {
     background: var(--pr-green-hover);
     border-color: var(--pr-green-hover);
     color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(11, 48, 34, 0.18);
 }
 
 .pr-btn--secondary {
@@ -987,6 +1064,7 @@ a:hover {
     background: var(--pr-surface-subtle);
     border-color: #B7C6BE;
     color: var(--pr-forest);
+    box-shadow: 0 2px 6px rgba(11, 48, 34, 0.06);
 }
 
 .pr-btn--ghost {
@@ -1037,11 +1115,18 @@ a:hover {
     background: transparent;
     color: var(--pr-ink-secondary);
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition:
+        background-color var(--pr-dur-micro) var(--pr-ease-standard),
+        color var(--pr-dur-micro) var(--pr-ease-standard),
+        transform var(--pr-dur-micro) var(--pr-ease-out);
 }
 
 .pr-action-icon:hover {
     background: var(--pr-surface-subtle);
+}
+
+.pr-action-icon:active {
+    transform: scale(0.94);
 }
 
 .pr-action-icon--view { color: #B58900; }
@@ -1648,18 +1733,31 @@ dialog.pr-dialog {
     border-radius: var(--pr-radius-xl);
     background: var(--pr-surface);
     color: var(--pr-ink);
-    box-shadow: 0 24px 60px rgba(11, 48, 34, 0.24);
+    box-shadow: 0 24px 60px rgba(11, 48, 34, 0.22);
     overflow: hidden;
 }
 
 dialog.pr-dialog[open] {
     display: flex;
     flex-direction: column;
+    animation: prDialogIn var(--pr-dur-overlay) var(--pr-ease-out);
+}
+
+dialog.pr-dialog.is-closing {
+    animation: prDialogOut 170ms var(--pr-ease-standard) forwards;
+    pointer-events: none;
 }
 
 dialog.pr-dialog::backdrop {
-    background: rgba(11, 48, 34, 0.48);
-    backdrop-filter: blur(2px);
+    background: rgba(11, 48, 34, 0.44);
+}
+
+dialog.pr-dialog[open]::backdrop {
+    animation: prBackdropIn 200ms var(--pr-ease-out);
+}
+
+dialog.pr-dialog.is-closing::backdrop {
+    animation: prBackdropOut 170ms var(--pr-ease-standard) forwards;
 }
 
 .pr-dialog-head {
@@ -1822,13 +1920,15 @@ dialog.pr-dialog::backdrop {
     border: 1px solid var(--pr-border);
     border-left: 4px solid var(--pr-forest);
     box-shadow: 0 14px 36px rgba(11, 48, 34, 0.16);
-    animation: prToastIn 0.22s ease-out;
-    transition: opacity 0.2s ease, transform 0.2s ease;
+    animation: prToastIn var(--pr-dur-overlay) var(--pr-ease-out);
+    transition:
+        opacity 190ms var(--pr-ease-standard),
+        transform 190ms var(--pr-ease-standard);
 }
 
 .pr-toast.is-leaving {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px) scale(0.985);
 }
 
 .pr-toast--error {
@@ -3452,20 +3552,31 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 @media (max-width: 1023px) {
     .pr-dashboard-shell > .sidebar {
         transform: translateX(-100%);
-        transition: transform 0.22s ease;
+        transition: transform var(--pr-dur-overlay) var(--pr-ease-out);
         box-shadow: var(--pr-shadow-md);
+        will-change: transform;
     }
 
     .pr-dashboard-shell.drawer-open > .sidebar {
         transform: translateX(0);
     }
 
-    .pr-dashboard-shell.drawer-open > .pr-drawer-backdrop {
+    .pr-dashboard-shell > .pr-drawer-backdrop {
         display: block;
         position: fixed;
         inset: 0;
         background: rgba(11, 48, 34, 0.42);
         z-index: 25;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity var(--pr-dur-overlay) var(--pr-ease-out), visibility var(--pr-dur-overlay);
+    }
+
+    .pr-dashboard-shell.drawer-open > .pr-drawer-backdrop {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
     }
 
     .pr-shell-body {
@@ -4639,4 +4750,371 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 
 @media (min-width: 1025px) {
     .pr-checkout-summary { position: sticky; top: 90px; }
+}
+
+/* ==========================================================================
+   UNIFIED MOTION SYSTEM & MICRO-INTERACTIONS
+   ========================================================================== */
+
+@keyframes prFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes prPopoverIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes prDialogIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.975);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes prDialogOut {
+    from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(6px) scale(0.98);
+    }
+}
+
+@keyframes prBackdropIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes prBackdropOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+@keyframes prFieldReveal {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes prSlotSelect {
+    0% { transform: scale(0.975); }
+    100% { transform: scale(1); }
+}
+
+@keyframes prConfirmIconIn {
+    from {
+        opacity: 0;
+        transform: scale(0.84);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes prSpin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes prValueSwap {
+    0% { opacity: 0.45; transform: translateY(2px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Initial Page Content Entrance (runs once on load, minimal stagger) */
+.pr-page-head {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) both;
+}
+
+.pr-metrics > .pr-metric-card {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) both;
+    transition:
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+.pr-metrics > .pr-metric-card:nth-child(2) { animation-delay: calc(var(--pr-stagger) * 1); }
+.pr-metrics > .pr-metric-card:nth-child(3) { animation-delay: calc(var(--pr-stagger) * 2); }
+.pr-metrics > .pr-metric-card:nth-child(4) { animation-delay: calc(var(--pr-stagger) * 3); }
+
+.pr-facility-banner,
+.pr-filter-bar {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) 40ms both;
+}
+
+.admin-main .pr-card {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) 60ms both;
+}
+
+.pr-metric-value.is-updated,
+.pr-pricing-preview-item strong.is-updated,
+[data-slot-summary].is-updated {
+    animation: prValueSwap 220ms var(--pr-ease-out);
+}
+
+/* Interactive Controls & Micro-Interactions */
+.pr-drawer-toggle,
+.pr-dialog-close,
+.pr-eye-btn,
+.pr-toast-close,
+.pr-inline-feedback-close,
+.pr-header-link,
+.pr-back-link,
+.pr-facility-tab,
+.pr-player-tabs a {
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard),
+        transform var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-drawer-toggle:hover {
+    background: var(--pr-surface-subtle);
+    border-color: var(--pr-border-strong);
+}
+
+.pr-drawer-toggle:active,
+.pr-tool-btn:active,
+.pr-dialog-close:active,
+.pr-page-btn:active,
+.pr-pill-tab:active,
+.pr-tab:active,
+.pr-facility-tab:active,
+.pr-player-tabs a:active {
+    transform: scale(0.97);
+}
+
+.pr-back-link .pr-icon {
+    transition: transform var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-back-link:hover .pr-icon {
+    transform: translateX(-2px);
+}
+
+.pr-input-icon-wrap .pr-icon {
+    transition: color var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+.pr-input-icon-wrap:focus-within .pr-icon {
+    color: var(--pr-forest);
+}
+
+.pr-switch input {
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+.pr-switch input::after {
+    transition: transform var(--pr-dur-hover) var(--pr-ease-out), width var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-switch input:hover:not(:disabled) {
+    box-shadow: 0 0 0 3px rgba(14, 59, 42, 0.08);
+}
+
+.pr-switch input:focus-visible {
+    outline: none;
+    box-shadow: var(--pr-ring);
+}
+
+/* Tables, Rows, Badges & Disclosures */
+.pr-table tbody tr {
+    transition: background-color var(--pr-dur-micro) var(--pr-ease-standard);
+}
+
+.pr-badge {
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        color var(--pr-dur-hover) var(--pr-ease-standard),
+        border-color var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+.pr-details[open] > .pr-details-panel {
+    animation: prPopoverIn var(--pr-dur-overlay) var(--pr-ease-out);
+}
+
+/* Conditionally Displayed Fields, Tab Panels & Feedback */
+.pr-tab-panel:not([hidden]),
+.pr-payment-card-fields:not([hidden]),
+.pr-wallet-instructions:not([hidden]),
+[data-disable-panel]:not([hidden]),
+[data-disable-reason-wrap]:not([hidden]),
+[data-date-hours-wrap]:not([hidden]),
+.pr-inline-feedback:not([hidden]),
+.pr-payment-feedback:not([hidden]) {
+    animation: prFieldReveal var(--pr-dur-overlay) var(--pr-ease-out);
+}
+
+.pr-notice:not([hidden]) {
+    animation: prFieldReveal var(--pr-dur-overlay) var(--pr-ease-out);
+}
+
+.pr-weekly-day-row {
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        opacity var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+/* Player Booking Experience */
+.pr-book-steps li,
+.pr-book-steps .pr-step-num {
+    transition:
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+.pr-book-steps li[aria-current="step"] .pr-step-num {
+    box-shadow: 0 0 0 3px rgba(11, 48, 34, 0.14);
+}
+
+.pr-court-card {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) backwards;
+    transition:
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard),
+        transform var(--pr-dur-hover) var(--pr-ease-out);
+}
+
+.pr-court-list > .pr-court-card:nth-child(2),
+.pr-today-courts-grid > .pr-court-card:nth-child(2) { animation-delay: calc(var(--pr-stagger) * 1); }
+.pr-court-list > .pr-court-card:nth-child(3),
+.pr-today-courts-grid > .pr-court-card:nth-child(3) { animation-delay: calc(var(--pr-stagger) * 2); }
+.pr-court-list > .pr-court-card:nth-child(4),
+.pr-today-courts-grid > .pr-court-card:nth-child(4) { animation-delay: calc(var(--pr-stagger) * 3); }
+.pr-court-list > .pr-court-card:nth-child(5),
+.pr-today-courts-grid > .pr-court-card:nth-child(5) { animation-delay: calc(var(--pr-stagger) * 4); }
+.pr-court-list > .pr-court-card:nth-child(6),
+.pr-today-courts-grid > .pr-court-card:nth-child(6) { animation-delay: calc(var(--pr-stagger) * 5); }
+
+.pr-court-card:hover {
+    border-color: var(--pr-border-strong);
+    box-shadow: 0 8px 22px rgba(11, 48, 34, 0.08);
+    transform: translateY(-2px);
+}
+
+.pr-court-thumb img {
+    transition: transform 300ms var(--pr-ease-out);
+}
+
+.pr-court-card:hover .pr-court-thumb img {
+    transform: scale(1.03);
+}
+
+.pr-date-chip,
+.pr-calendar a {
+    transition:
+        background-color var(--pr-dur-micro) var(--pr-ease-standard),
+        border-color var(--pr-dur-micro) var(--pr-ease-standard),
+        color var(--pr-dur-micro) var(--pr-ease-standard),
+        transform var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-date-chip:hover,
+.pr-calendar a:hover {
+    transform: translateY(-1px);
+}
+
+.pr-date-chip:active,
+.pr-calendar a:active {
+    transform: scale(0.97);
+}
+
+.pr-slot-tile {
+    transition:
+        border-color var(--pr-dur-micro) var(--pr-ease-standard),
+        background-color var(--pr-dur-micro) var(--pr-ease-standard),
+        color var(--pr-dur-micro) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-micro) var(--pr-ease-standard),
+        transform var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-slot-tile:active:not(:has(:disabled)) {
+    transform: scale(0.98);
+}
+
+.pr-slot-tile:has(:checked) {
+    box-shadow: 0 3px 10px rgba(11, 48, 34, 0.16);
+    animation: prSlotSelect 170ms var(--pr-ease-out);
+}
+
+.pr-slot-tile .pr-slot-state-icon {
+    transition: color var(--pr-dur-micro) var(--pr-ease-standard), transform var(--pr-dur-micro) var(--pr-ease-out);
+}
+
+.pr-slot-tile:has(:checked) .pr-slot-state-icon {
+    transform: scale(1.06);
+}
+
+.pr-payment-group {
+    transition:
+        border-color var(--pr-dur-hover) var(--pr-ease-standard),
+        background-color var(--pr-dur-hover) var(--pr-ease-standard),
+        box-shadow var(--pr-dur-hover) var(--pr-ease-standard);
+}
+
+.pr-payment-group:hover {
+    border-color: var(--pr-border-strong);
+}
+
+.pr-payment-group:has(input[type=radio]:checked) {
+    box-shadow: 0 2px 8px rgba(11, 48, 34, 0.07);
+}
+
+/* Booking Confirmation Refined Entrance */
+.pr-confirm-hero .pr-result-icon {
+    animation: prConfirmIconIn 320ms var(--pr-ease-out) both;
+}
+
+.pr-confirm-hero h1,
+.pr-confirm-hero h2,
+.pr-confirm-hero p {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) 60ms both;
+}
+
+.pr-confirm-wrap .pr-card {
+    animation: prFadeUp var(--pr-dur-enter) var(--pr-ease-out) 110ms both;
+}
+
+/* Reduced Motion Accessibility Guard (covers all animations & transitions) */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        animation-delay: 0ms !important;
+        transition-duration: 0.01ms !important;
+        transition-delay: 0ms !important;
+        scroll-behavior: auto !important;
+    }
 }

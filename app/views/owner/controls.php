@@ -171,14 +171,28 @@ function ownerCourtForm(
                 <?php if (!empty($setupApplication['business_address'])): ?>
                     <p class="pr-small" style="margin:0 0 10px;">Registered address: <strong><?= ownerEscape($setupApplication['business_address']) ?></strong></p>
                 <?php endif; ?>
-                <label class="pr-field">
-                    <span>Facility Classification</span>
-                    <select class="pr-select" name="facility_type" required>
-                        <option value="">Choose type</option>
-                        <option value="Public">Public</option>
-                        <option value="Private">Private</option>
-                    </select>
-                </label>
+                <div class="pr-form-grid-2">
+                    <label class="pr-field">
+                        <span>Barangay (Sogod)</span>
+                        <select class="pr-select" name="barangay_id" required>
+                            <option value="">Choose barangay</option>
+                            <?php foreach ($barangays as $barangay): ?>
+                                <option value="<?= (int) $barangay['barangay_id'] ?>"><?= ownerEscape($barangay['barangay_name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <?php if (!$barangays): ?>
+                            <span class="pr-field-help">No barangays are configured. Contact an Admin.</span>
+                        <?php endif; ?>
+                    </label>
+                    <label class="pr-field">
+                        <span>Facility Classification</span>
+                        <select class="pr-select" name="facility_type" required>
+                            <option value="">Choose type</option>
+                            <option value="Public">Public</option>
+                            <option value="Private">Private</option>
+                        </select>
+                    </label>
+                </div>
             </div>
         <?php endif; ?>
 

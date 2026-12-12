@@ -203,7 +203,7 @@ PHP);
     request('notification_read.php', ['role' => 'owner', 'method' => 'POST', 'post' => $markAll, 'suspended' => true], 403);
     request('notification_read.php', ['role' => 'owner', 'method' => 'POST',
         'post' => array_replace($markOne, ['notification_id' => '18446744073709551616'])], 400);
-    foreach (['reservations', 'courts', 'schedule', 'schedules'] as $view) {
+    foreach (['reservations', 'courts', 'schedule', 'schedules', 'disputes', 'payments'] as $view) {
         request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => $view]], 404);
     }
     foreach (['applications', 'listings', 'users', 'disputes', 'payments', 'platform_rules', 'audit_log', 'settings', 'reports'] as $view) {
@@ -211,14 +211,20 @@ PHP);
             request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
         }
     }
-    foreach (['pending' => 'approve_application', 'approved' => 'repair_application_assignment'] as $state => $action) {
+    foreach (['pending', 'approved'] as $state) {
         $page = request('admin/dashboard.php', [
             'role' => 'admin', 'query' => ['view' => 'applications', 'application' => '10'],
             'admin_application' => $state,
         ], 200);
-        verify(str_contains($page['body'], 'name="action" value="' . $action . '"')
-            && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>') === ($state === 'approved'),
-            'Only the exceptional assignment correction needs Admin barangay choices.');
+        verify(str_contains($page['body'], 'Synthetic Applicant')
+            && substr_count($page['body'], 'href="application_document.php?id=') === 2
+            && !str_contains($page['body'], 'name="barangay_id"')
+            && !str_contains($page['body'], 'value="repair_application_assignment"'),
+            'Admin can inspect the application and both documents while first-court location remains Owner-selected.');
+        foreach (['approve_application', 'reject_application'] as $action) {
+            verify(str_contains($page['body'], 'name="action" value="' . $action . '"') === ($state === 'pending'),
+                "Only a pending application can show the $action form.");
+        }
     }
     $emptyLocations = request('admin/dashboard.php', [
         'role' => 'admin', 'query' => ['view' => 'applications'], 'admin_application' => 'pending', 'missing_barangays' => true,
@@ -277,7 +283,9 @@ PHP);
         }
     }
     $page = request('owner/dashboard.php', $newOwner + ['query' => ['view' => 'courts', 'mode' => 'add']], 200);
-    verify(str_contains($page['body'], 'value="create_first_court"') && str_contains($page['body'], 'Synthetic Barangay'),
+    verify(str_contains($page['body'], 'value="create_first_court"')
+        && str_contains($page['body'], 'name="barangay_id" required')
+        && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>'),
         'The approved Owner sees the location and first court form.');
     request('owner/actions.php', ['role' => 'player', 'method' => 'POST', 'post' => ['action' => 'create_first_court']], 403);
     request('owner/actions.php', ['role' => 'owner', 'method' => 'POST',
@@ -292,11 +300,11 @@ PHP);
         verify(str_contains($page['body'], 'Notifications unavailable until the database is upgraded.'),
             "$role must load independent data and report missing notifications.");
     }
-    $partial = request('admin/dashboard.php', ['role' => 'admin', 'missing_disputes' => true], 200);
-    verify(str_contains($partial['body'], 'Dispute data requires a database upgrade.'),
-        'The Admin overview must preserve independent metrics when disputes are unavailable.');
+    $partial = request('admin/dashboard.php', ['role' => 'admin', 'missing_reports' => true], 200);
+    verify(str_contains($partial['body'], 'Review report data requires a database upgrade.'),
+        'The Admin overview must preserve independent metrics when review reports are unavailable.');
     $partial = request('admin/dashboard.php', [
-        'role' => 'admin', 'missing_disputes' => true, 'query' => ['view' => 'disputes'],
+        'role' => 'admin', 'missing_reports' => true, 'query' => ['view' => 'reports'],
     ], 503);
     verify(str_contains($partial['body'], 'This page requires a database upgrade.'),
         'The Admin dashboard must report its missing required schema.');
@@ -305,12 +313,6 @@ PHP);
         verify(str_contains($partial['body'], 'This page requires a database upgrade.'),
             "$view must report missing required schema.");
     }
-    $payments = request('admin/dashboard.php', [
-        'role' => 'admin', 'missing_refunds' => true, 'query' => ['view' => 'payments'],
-    ], 200);
-    verify(str_contains($payments['body'], '₱150.00') && str_contains($payments['body'], 'Refund tracking requires a database upgrade.')
-        && !str_contains($payments['body'], 'No refunds due across facilities.'),
-        'Payments must show verified totals and distinguish unavailable refunds from an empty result.');
     request('player/actions.php', ['role' => 'player', 'method' => 'POST', 'suspended' => true,
         'post' => ['action' => 'create_hold', 'csrf_token' => 'fixture-token', 'schedule_id' => '13']], 403);
     foreach (['courts', 'schedules', 'reservations', 'refunds_due', 'settings', 'earnings'] as $view) {

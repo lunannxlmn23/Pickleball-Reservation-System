@@ -40,6 +40,12 @@
     --radius-pill: 999px;
     --ring: 0 0 0 3.5px rgba(20, 61, 43, 0.12);
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --dur-micro: 150ms;
+    --dur-hover: 180ms;
+    --dur-overlay: 220ms;
+    --dur-enter: 300ms;
+    --stagger: 40ms;
 
     /* Typography */
     --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -1239,4 +1245,78 @@ select.pr-select::picker-icon {
     .visual-slide {
         transform: none !important;
     }
+}
+
+/* Auth Motion & Micro-Interactions */
+@keyframes authFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes authFieldReveal {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes authSpin {
+    to { transform: rotate(360deg); }
+}
+
+.login-form-wrap {
+    animation: authFadeUp var(--dur-enter) var(--ease) both;
+}
+
+.registration-options .role-card {
+    animation: authFadeUp var(--dur-enter) var(--ease) backwards;
+}
+
+.registration-options .role-card:nth-child(2) {
+    animation-delay: var(--stagger);
+}
+
+.role-card:active {
+    transform: translateY(0) scale(0.99);
+}
+
+.role-tab:active {
+    transform: scale(0.96);
+}
+
+.toggle-password:active {
+    transform: translateY(-50%) scale(0.94);
+}
+
+.role-note,
+.onboarding-banner,
+.message {
+    animation: authFieldReveal var(--dur-overlay) var(--ease);
+}
+
+.btn-login.is-loading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.btn-login.is-loading::before {
+    content: '';
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    border-right-color: transparent;
+    animation: authSpin 0.65s linear infinite;
 }

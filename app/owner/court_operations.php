@@ -100,24 +100,9 @@ function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
         throw new OwnerError('Select the facility classification.', 400);
     }
     $barangay = ownerInteger($_POST['barangay_id'] ?? null);
-    if ($barangay !== null) {
-        if (!ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
-            throw new OwnerError('Select a valid barangay.', 400);
-        }
-    } else {
-        $allBarangays = ownerRows($db, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY barangay_id', []);
-        foreach ($allBarangays as $bRow) {
-            if ($bRow['barangay_name'] !== '' && stripos($address, (string) $bRow['barangay_name']) !== false) {
-                $barangay = (int) $bRow['barangay_id'];
-                break;
-            }
-        }
-        if ($barangay === null && $allBarangays) {
-            $barangay = (int) $allBarangays[0]['barangay_id'];
-        }
-        if ($barangay === null) {
-            throw new OwnerError('No barangay record is configured in the system. Contact an Admin.', 503);
-        }
+    if ($barangay === null
+        || !ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
+        throw new OwnerError('Select a valid barangay.', 400);
     }
     $name = $application['business_name'];
     $contact = trim((string) ($application['contact_number'] ?? ''));

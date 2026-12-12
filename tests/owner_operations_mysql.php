@@ -137,9 +137,18 @@ try {
     expect(ownerResultAllowed('mark_no_show', 'Confirmed', null, $start, 15, '2026-12-02 01:15:01'), 'No-show after cutoff.');
     expect(!ownerResultAllowed('mark_no_show', 'Confirmed', $start, $start, 15, $late), 'Recorded check-in blocks no-show.');
     expect(!ownerResultAllowed('mark_completed', 'Checked In', null, $start, 15, $late), 'Completion needs a recorded check-in.');
-    expect(!ownerResultAllowed('mark_completed', 'Checked In', $start, $start, 15, '2026-12-02 01:59:59'), 'Completion before slot end is blocked.');
+    expect(!ownerResultAllowed('mark_completed', 'Checked In', $late, $start, 15, '2026-12-02 01:14:59'),
+        'Completion cannot precede the recorded check-in.');
+    expect(ownerResultAllowed('mark_completed', 'Checked In', $late, $start, 15, $late),
+        'A valid check-in permits completion before the slot ends.');
+    expect(!ownerResultAllowed('check_in', 'Confirmed', null, $start, 15, '2026-12-02 00:59:59'),
+        'Check-in is blocked before the slot begins.');
+    expect(ownerResultAllowed('check_in', 'Confirmed', null, $start, 15, $start),
+        'Check-in is allowed at the slot start.');
+    expect(!ownerResultAllowed('check_in', 'Confirmed', null, $start, 15, '2026-12-02 02:00:00'),
+        'Check-in is blocked at the slot end.');
 
-    [, $normal] = fixtureBooking($db, $court, $player, $now->modify('-3 hours'), 'Confirmed');
+    [, $normal] = fixtureBooking($db, $court, $player, $now->modify('-30 minutes'), 'Confirmed');
     denied(409, fn () => ownerReservationChange($db, $owner, 'mark_completed', $normal, null));
     ownerReservationChange($db, $owner, 'check_in', $normal, null);
     expect(reservationStatus($db, $normal) === 'Checked In' && auditCount($db, $owner, 'check_in', $normal) === 1, 'Check-in must be recorded and audited.');

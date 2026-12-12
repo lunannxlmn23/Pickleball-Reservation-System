@@ -179,6 +179,15 @@ try {
     verify(ownerFacilities($db, $player2) === [], 'Normal approval requires no facility or location assignment.');
     $_POST = ['barangay_id'=>(string)$barangay, 'address'=>'Actual Synthetic Address', 'facility_type'=>'Private',
         'court_name'=>'Synthetic Approval Court','hourly_rate'=>'120','deposit_percent'=>'25','court_status'=>'Active'];
+    $firstCourtFields = $_POST;
+    unset($_POST['barangay_id']);
+    blocked(400, fn () => ownerCreateFirstCourt($db, $player2));
+    foreach (['invalid', '2147483647'] as $invalidBarangay) {
+        $_POST['barangay_id'] = $invalidBarangay;
+        blocked(400, fn () => ownerCreateFirstCourt($db, $player2));
+    }
+    verify(ownerFacilities($db, $player2) === [], 'An omitted or invalid selection must not create a facility assignment.');
+    $_POST = $firstCourtFields;
     ownerCreateFirstCourt($db, $player2);
     $assigned = ownerFacilities($db, $player2);
     verify(count($assigned) === 1 && $assigned[0]['listing_status'] === 'Pending Approval', 'Owner setup creates one unpublished assigned facility.');

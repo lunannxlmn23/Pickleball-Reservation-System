@@ -1034,7 +1034,10 @@ if ($view === 'listings' && !empty($facility)) {
             form.dataset.busy = 'true';
             form.setAttribute('aria-busy', 'true');
             const button = form.querySelector('button[type="submit"]') || form.querySelector('button');
-            if (button) button.disabled = true;
+            if (button) {
+                button.disabled = true;
+                button.classList.add('is-loading');
+            }
             let result;
             try {
                 const response = await fetch(form.getAttribute('action'), { method: 'POST', body: new FormData(form) });
@@ -1049,7 +1052,10 @@ if ($view === 'listings' && !empty($facility)) {
             } finally {
                 delete form.dataset.busy;
                 form.removeAttribute('aria-busy');
-                if (button) button.disabled = false;
+                if (button) {
+                    button.disabled = false;
+                    button.classList.remove('is-loading');
+                }
             }
             try {
                 sessionStorage.setItem(flashKey, result.message);

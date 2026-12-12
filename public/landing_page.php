@@ -254,6 +254,40 @@ require_once __DIR__ . '/../app/views/shared/icons.php';
                 toggle.setAttribute('aria-expanded', 'false');
             });
         });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && nav.classList.contains('is-open')) {
+                nav.classList.remove('is-open');
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.focus();
+            }
+        });
+
+        // One-shot subtle scroll reveal for landing cards & sections
+        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!prefersReducedMotion && 'IntersectionObserver' in window) {
+            const revealTargets = document.querySelectorAll('.feature-card, .steps li, .testimonial-grid blockquote, .elevate-copy-inner');
+            try {
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (entry.isIntersecting) {
+                            entry.target.classList.add('is-visible');
+                            observer.unobserve(entry.target);
+                        }
+                    });
+                }, { threshold: 0.12, rootMargin: '0px 0px -24px 0px' });
+                revealTargets.forEach((el, idx) => {
+                    observer.observe(el);
+                    el.setAttribute('data-reveal', '');
+                    const parent = el.parentElement;
+                    const siblingIndex = parent ? Array.from(parent.children).indexOf(el) : idx;
+                    el.style.setProperty('--reveal-delay', `${Math.min(siblingIndex, 3) * 40}ms`);
+                });
+                document.documentElement.classList.add('js-reveal');
+            } catch {
+                // Content remains visible if the observer cannot be initialized.
+            }
+        }
     </script>
 </body>
 </html>

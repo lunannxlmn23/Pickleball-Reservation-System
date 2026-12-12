@@ -2463,7 +2463,10 @@ if ($view === 'courts' && $mode === 'add') {
             const [successTitle, errorTitle] = ACTION_TITLES[actionName] || ['Changes Saved', 'Action Could Not Be Completed'];
             const button = form.querySelector('button[type="submit"]');
             const inline = form.querySelector('[data-form-feedback]');
-            if (button) button.disabled = true;
+            if (button) {
+                button.disabled = true;
+                button.classList.add('is-loading');
+            }
             if (inline) inline.hidden = true;
             if (globalFeedback) globalFeedback.hidden = true;
             try {
@@ -2485,7 +2488,10 @@ if ($view === 'courts' && $mode === 'add') {
             } catch (error) {
                 const msg = error instanceof SyntaxError ? 'The request could not be completed. Please try again.' : error.message;
                 showFormError(form, msg, errorTitle);
-                if (button) button.disabled = false;
+                if (button) {
+                    button.disabled = false;
+                    button.classList.remove('is-loading');
+                }
             }
         });
 
