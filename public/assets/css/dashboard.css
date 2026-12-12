@@ -1457,6 +1457,18 @@ a:hover {
     font-size: 12.5px;
 }
 
+.pr-table-footer strong {
+    color: var(--pr-ink);
+    font-weight: 600;
+}
+
+.pr-table-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
 .pr-pagination {
     display: inline-flex;
     align-items: center;
@@ -1491,6 +1503,14 @@ a:hover {
     background: var(--pr-sidebar-bg);
     border-color: var(--pr-sidebar-bg);
     color: #FFFFFF;
+}
+
+.pr-page-btn.is-disabled {
+    opacity: 0.42;
+    pointer-events: none;
+    cursor: not-allowed;
+    background: var(--pr-surface-subtle);
+    color: var(--pr-muted);
 }
 
 .pr-page-ellipsis {
@@ -3868,6 +3888,68 @@ dialog.pr-dialog--schedule > [data-schedule-studio] {
 
 .pr-discovery-times a {
     min-height: 44px;
+}
+
+/* Compact Available Courts Today cards on Player Overview */
+.pr-today-courts-section .pr-card-body {
+    padding: 14px 18px;
+}
+
+.pr-today-courts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+}
+
+.pr-court-card.pr-discovery-card.pr-today-court-card {
+    padding: 12px 14px;
+    gap: 8px;
+    border-radius: var(--pr-radius-md);
+}
+
+.pr-today-court-card .pr-discovery-overview {
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.pr-today-court-info {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.pr-today-court-info h3 {
+    margin: 0 0 2px;
+    font-size: 14.5px;
+    line-height: 1.3;
+}
+
+.pr-today-court-info .pr-small {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pr-today-court-card .pr-discovery-price {
+    font-size: 12px;
+}
+
+.pr-today-court-card .pr-discovery-price strong {
+    font-size: 15px;
+}
+
+.pr-today-court-card .pr-discovery-times {
+    margin-top: 2px;
+    gap: 6px;
+}
+
+.pr-today-court-card .pr-discovery-times a {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: var(--pr-radius-sm);
 }
 
 @media (max-width: 900px) {

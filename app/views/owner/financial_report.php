@@ -352,7 +352,7 @@ $quickPills = $isRefundReport
                 </tbody>
             </table>
         </div>
-        <?php ownerPagination($report, $params, 'page', $isRefundReport ? 'Refund pages' : 'Recorded payment pages', $isRefundReport ? 'refund records' : 'payments'); ?>
+        <?php ownerPagination($report, $params, 'page', $isRefundReport ? 'Refund pages' : 'Recorded payment pages', $isRefundReport ? 'refund records' : 'payments', $reportPageSize ?? 20); ?>
 
         <?php foreach ($dialogs as [$dialogId, $record]): ?>
             <dialog id="<?= ownerEscape($dialogId) ?>" class="pr-dialog" aria-labelledby="<?= ownerEscape($dialogId) ?>-title">

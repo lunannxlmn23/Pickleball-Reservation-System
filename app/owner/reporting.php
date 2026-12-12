@@ -3,7 +3,7 @@
 require_once __DIR__ . '/owner_data.php';
 denyDirectAccess(__FILE__);
 
-function ownerFinancialReport(mysqli $db, int $owner, int $facility, bool $refunds, array $filters): array
+function ownerFinancialReport(mysqli $db, int $owner, int $facility, bool $refunds, array $filters, int $size = 20): array
 {
     // Both payments.reservation_id and refunds.payment_id are unique.
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id
@@ -55,5 +55,5 @@ function ownerFinancialReport(mysqli $db, int $owner, int $facility, bool $refun
         r.refund_required,r.refund_reference,$opened AS opened,$completed AS completed,$isCompleted AS is_completed,
         ($overdue) AS overdue,
         CASE WHEN $isCompleted THEN $paidRefund WHEN r.refund_required=1 AND $received THEN p.amount END AS refund_amount";
-    return [$summary, ownerPage($db,$from,$select,"$date DESC,r.reservation_id DESC",$values,$filters['page'])];
+    return [$summary, ownerPage($db,$from,$select,"$date DESC,r.reservation_id DESC",$values,$filters['page'],$size)];
 }

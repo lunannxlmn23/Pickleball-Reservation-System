@@ -344,7 +344,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         </article>
     </section>
 
-    <section class="pr-card" aria-labelledby="player-today-courts">
+    <section class="pr-card pr-today-courts-section" aria-labelledby="player-today-courts">
         <div class="pr-card-head">
             <div>
                 <h2 class="pr-card-title" id="player-today-courts">Available Courts Today</h2>
@@ -358,17 +358,17 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             <?php if (!$courtPreview): ?>
                 <p class="pr-muted">No courts have open slots left today. View all courts to check another date.</p>
             <?php else: ?>
-                <div class="pr-court-list">
+                <div class="pr-today-courts-grid">
                     <?php foreach ($courtPreview as ['court' => $court, 'slots' => $slots]): ?>
-                        <article class="pr-court-card pr-discovery-card" data-court-preview>
+                        <article class="pr-court-card pr-discovery-card pr-today-court-card" data-court-preview>
                             <div class="pr-discovery-overview">
-                                <div>
+                                <div class="pr-today-court-info">
                                     <h3><?= playerEscape($court['court_name']) ?></h3>
                                     <p class="pr-small"><?= playerEscape(implode(' · ', array_filter([
                                         $court['facility_name'], $court['barangay_name'], $court['address'],
                                     ]))) ?></p>
                                 </div>
-                                <span class="pr-discovery-price"><strong><?= playerMoney($court['hourly_rate']) ?></strong> / hour</span>
+                                <span class="pr-discovery-price"><strong><?= playerMoney($court['hourly_rate']) ?></strong> / hr</span>
                             </div>
                             <?php playerCourtTimes($court, $slots, $todayFilter); ?>
                         </article>
@@ -1113,7 +1113,8 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
 
 <?php elseif ($view === 'reservations'): ?>
     <?php if ($id === null): ?>
-        <?php ['page' => $page, 'total' => $total, 'pages' => $pages, 'bookings' => $bookings, 'search' => $search, 'status' => $status] = $data; ?>
+        <?php ['page' => $page, 'total' => $total, 'pages' => $pages, 'bookings' => $bookings, 'search' => $search, 'status' => $status] = $data;
+        $perPage = (int) ($data['perPage'] ?? 5); ?>
         <h1 class="pr-sr-only">My Reservations</h1>
         <form class="pr-filter-bar pr-filter-bar--compact" style="margin-bottom:12px;" method="get">
             <input type="hidden" name="view" value="reservations">
@@ -1158,22 +1159,52 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             <?php playerBookingTable($bookings); ?>
 
             <footer class="pr-table-footer">
-                <span class="pr-mono">Showing <?= $total ? ($page - 1) * 10 + 1 : 0 ?> to <?= min($page * 10, $total) ?> of <?= $total ?> reservations</span>
-                <?php if ($pages > 1): ?>
+                <span class="pr-mono">
+                    <?php if ($total === 0): ?>
+                        Showing <strong>0</strong> reservations
+                    <?php else: ?>
+                        Showing <strong><?= number_format(($page - 1) * $perPage + 1) ?></strong> to <strong><?= number_format(min($page * $perPage, $total)) ?></strong> of <strong><?= number_format($total) ?></strong> reservations
+                    <?php endif; ?>
+                </span>
+                <?php if ($total > 0): ?>
                     <nav class="pr-pagination" aria-label="Reservation pages">
                         <?php if ($page > 1): ?>
                             <a class="pr-page-btn" aria-label="Previous page" href="<?= playerUrl('reservations', ['search' => $search, 'status' => $status, 'page' => $page - 1]) ?>">
                                 <?= pr_icon('chevron-left', 'pr-icon pr-icon--sm') ?>
                             </a>
+                        <?php else: ?>
+                            <span class="pr-page-btn is-disabled" aria-disabled="true" aria-label="Previous page">
+                                <?= pr_icon('chevron-left', 'pr-icon pr-icon--sm') ?>
+                            </span>
                         <?php endif; ?>
-                        <?php for ($p = max(1, $page - 1); $p <= min($pages, $page + 1); $p++): ?>
+                        <?php
+                        if ($pages <= 5) {
+                            $windowStart = 1;
+                            $windowEnd = $pages;
+                        } else {
+                            $windowStart = max(1, $page - 1);
+                            $windowEnd = min($pages, $page + 1);
+                        }
+                        if ($windowStart > 1): ?>
+                            <a class="pr-page-btn" href="<?= playerUrl('reservations', ['search' => $search, 'status' => $status, 'page' => 1]) ?>">1</a>
+                            <?php if ($windowStart > 2): ?><span class="pr-page-ellipsis" aria-hidden="true">…</span><?php endif; ?>
+                        <?php endif; ?>
+                        <?php for ($p = $windowStart; $p <= $windowEnd; $p++): ?>
                             <a class="pr-page-btn<?= $p === $page ? ' is-active' : '' ?>" <?= $p === $page ? 'aria-current="page"' : '' ?>
                                href="<?= playerUrl('reservations', ['search' => $search, 'status' => $status, 'page' => $p]) ?>"><?= $p ?></a>
                         <?php endfor; ?>
+                        <?php if ($windowEnd < $pages): ?>
+                            <?php if ($windowEnd < $pages - 1): ?><span class="pr-page-ellipsis" aria-hidden="true">…</span><?php endif; ?>
+                            <a class="pr-page-btn" href="<?= playerUrl('reservations', ['search' => $search, 'status' => $status, 'page' => $pages]) ?>"><?= $pages ?></a>
+                        <?php endif; ?>
                         <?php if ($page < $pages): ?>
                             <a class="pr-page-btn" aria-label="Next page" href="<?= playerUrl('reservations', ['search' => $search, 'status' => $status, 'page' => $page + 1]) ?>">
                                 <?= pr_icon('chevron-right', 'pr-icon pr-icon--sm') ?>
                             </a>
+                        <?php else: ?>
+                            <span class="pr-page-btn is-disabled" aria-disabled="true" aria-label="Next page">
+                                <?= pr_icon('chevron-right', 'pr-icon pr-icon--sm') ?>
+                            </span>
                         <?php endif; ?>
                     </nav>
                 <?php endif; ?>

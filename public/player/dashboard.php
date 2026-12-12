@@ -86,14 +86,15 @@ try {
         $bookings = playerReservations($db,$player,$schema,limit:5);
         $dashboardData = compact('metrics', 'available', 'bookings', 'today', 'courtPreview');
     } elseif ($view === 'reservations') {
+        $perPage = 5;
         $page = filter_var($_GET['page'] ?? 1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>1000000]]) ?: 1;
         $total = (int) $db->execute_query("SELECT COUNT(*) FROM reservations r JOIN court_schedules s ON s.schedule_id=r.schedule_id
             JOIN courts c ON c.court_id=s.court_id WHERE r.player_id=? AND LOCATE(?,c.court_name)>0 AND (?='' OR r.reservation_status=?)",
             [$player,$search,$status,$status])->fetch_row()[0];
-        $pages = max(1,(int) ceil($total/10));
+        $pages = max(1,(int) ceil($total/$perPage));
         $page = min($page,$pages);
-        $bookings = playerReservations($db,$player,$schema,$search,$status,($page-1)*10,10);
-        $dashboardData = compact('page', 'total', 'pages', 'bookings', 'search', 'status');
+        $bookings = playerReservations($db,$player,$schema,$search,$status,($page-1)*$perPage,$perPage);
+        $dashboardData = compact('page', 'total', 'pages', 'bookings', 'search', 'status', 'perPage');
     } elseif ($view === 'profile') {
         $dashboardData = ['profile' => playerProfile($db,$player)];
     } elseif ($view === 'settings') {

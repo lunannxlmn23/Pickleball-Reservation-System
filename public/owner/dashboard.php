@@ -65,25 +65,34 @@ function ownerPagination(
     <footer class="pr-table-footer">
         <span class="pr-mono">
             <?php if ($total === 0): ?>
-                Showing 0 <?= ownerEscape($noun) ?>
+                Showing <strong>0</strong> <?= ownerEscape($noun) ?>
             <?php else: ?>
-                Showing <?= number_format($start) ?> to <?= number_format($end) ?> of <?= number_format($total) ?> <?= ownerEscape($noun) ?>
+                Showing <strong><?= number_format($start) ?></strong> to <strong><?= number_format($end) ?></strong> of <strong><?= number_format($total) ?></strong> <?= ownerEscape($noun) ?>
             <?php endif; ?>
         </span>
-        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <div class="pr-table-footer-right">
             <?php if ($extraLinkHref !== null && $extraLinkLabel !== null): ?>
                 <a href="<?= ownerEscape($extraLinkHref) ?>" style="font-weight:600;"><?= ownerEscape($extraLinkLabel) ?></a>
             <?php endif; ?>
-            <?php if ($pages > 1): ?>
+            <?php if ($total > 0): ?>
                 <nav class="pr-pagination" aria-label="<?= ownerEscape($label) ?>">
                     <?php if ($page > 1): ?>
                         <a class="pr-page-btn" aria-label="Previous page" href="?<?= ownerEscape(http_build_query(array_replace($cleanParams, [$key => $page - 1]))) ?>">
                             <?= pr_icon('chevron-left', 'pr-icon pr-icon--sm') ?>
                         </a>
+                    <?php else: ?>
+                        <span class="pr-page-btn is-disabled" aria-disabled="true" aria-label="Previous page">
+                            <?= pr_icon('chevron-left', 'pr-icon pr-icon--sm') ?>
+                        </span>
                     <?php endif; ?>
                     <?php
-                    $windowStart = max(1, $page - 1);
-                    $windowEnd = min($pages, $page + 1);
+                    if ($pages <= 5) {
+                        $windowStart = 1;
+                        $windowEnd = $pages;
+                    } else {
+                        $windowStart = max(1, $page - 1);
+                        $windowEnd = min($pages, $page + 1);
+                    }
                     if ($windowStart > 1): ?>
                         <a class="pr-page-btn" href="?<?= ownerEscape(http_build_query(array_replace($cleanParams, [$key => 1]))) ?>">1</a>
                         <?php if ($windowStart > 2): ?><span class="pr-page-ellipsis" aria-hidden="true">…</span><?php endif; ?>
@@ -100,6 +109,10 @@ function ownerPagination(
                         <a class="pr-page-btn" aria-label="Next page" href="?<?= ownerEscape(http_build_query(array_replace($cleanParams, [$key => $page + 1]))) ?>">
                             <?= pr_icon('chevron-right', 'pr-icon pr-icon--sm') ?>
                         </a>
+                    <?php else: ?>
+                        <span class="pr-page-btn is-disabled" aria-disabled="true" aria-label="Next page">
+                            <?= pr_icon('chevron-right', 'pr-icon pr-icon--sm') ?>
+                        </span>
                     <?php endif; ?>
                 </nav>
             <?php endif; ?>
@@ -318,7 +331,7 @@ try {
                 || !in_array($courtType, ['', 'Public', 'Private'], true)) {
                 throw new OwnerError('Choose a valid court status and facility classification.', 400);
             }
-            $courtPage = ownerCourtPage($db, $ownerId, $facilityId, $search, $reportStatus, $courtType, $reportPage);
+            $courtPage = ownerCourtPage($db, $ownerId, $facilityId, $search, $reportStatus, $courtType, $reportPage, 5);
         }
         if ($view === 'schedules') {
             $schedules = ownerSchedules($db, $ownerId, $facilityId, $schedulePage, $selectedCourt, $date, $search, 5);
@@ -336,7 +349,7 @@ try {
             $reservations = ownerReservations($db, $ownerId, $facilityId, $reservationPage,
                 $view === 'dashboard' || $reservationStatus === '' ? null : $reservationStatus,
                 $view === 'reservations' ? $selectedCourt : null, $view === 'reservations' ? $date : null,
-                $view === 'reservations' ? $search : '', $view === 'dashboard' ? 5 : 20, $focusedReservation);
+                $view === 'reservations' ? $search : '', 5, $focusedReservation);
             if ($focusedReservation !== null && !$reservations['rows']) {
                 throw new OwnerError('Reservation not available.', 404);
             }
@@ -346,8 +359,9 @@ try {
             $portfolio = ownerPortfolioMetrics($db, $ownerId);
         }
         if (in_array($view, ['refunds_due', 'earnings'], true)) {
+            $reportPageSize = $view === 'earnings' ? 5 : 20;
             [$reportTotals, $report] = ownerFinancialReport($db, $ownerId, $facilityId, $view === 'refunds_due',
-                ['page' => $reportPage, 'search' => $search, 'status' => $reportStatus] + $reportDates);
+                ['page' => $reportPage, 'search' => $search, 'status' => $reportStatus] + $reportDates, $reportPageSize);
         }
         if ($view === 'reviews') {
             $rating = ($_GET['rating'] ?? '') === '' ? null : ownerInteger($_GET['rating']);
@@ -410,11 +424,17 @@ if ($view === 'courts' && $mode === 'add') {
             font-style: italic;
             font-size: 12.5px;
         }
+        .pr-receipt-links {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 4px;
+        }
         .receipt-link {
             display: inline-flex;
             align-items: center;
             gap: 4px;
-            margin-top: 3px;
             font-size: 12px;
             font-weight: 600;
         }
@@ -988,7 +1008,8 @@ if ($view === 'courts' && $mode === 'add') {
                                 ['view' => 'courts', 'facility' => $facilityId, 'search' => $search, 'status' => $reportStatus, 'type' => $courtType],
                                 'page',
                                 'Court pages',
-                                'courts'
+                                'courts',
+                                5
                             ); ?>
 
                             <?php foreach ($courtDialogs as [$cDialogId, $court]): ?>
@@ -1566,14 +1587,16 @@ if ($view === 'courts' && $mode === 'add') {
                                                         <?php endif; ?>
                                                     </div>
                                                     <?php if (paymentReceiptAvailable($booking['payment_status'], !empty($booking['receipt_path']), $booking['demo_paid_at'] ?? null)): ?>
-                                                        <a class="receipt-link" href="payment_receipt.php?reservation_id=<?= $resId ?>" target="_blank" rel="noopener">
-                                                            <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
-                                                            <span>View Receipt</span>
-                                                        </a>
-                                                        <a class="receipt-link" href="payment_receipt.php?reservation_id=<?= $resId ?>&amp;download=1">
-                                                            <?= pr_icon('download', 'pr-icon pr-icon--sm') ?>
-                                                            <span>Download PDF</span>
-                                                        </a>
+                                                        <div class="pr-receipt-links">
+                                                            <a class="receipt-link" href="payment_receipt.php?reservation_id=<?= $resId ?>" target="_blank" rel="noopener">
+                                                                <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
+                                                                <span>View Receipt</span>
+                                                            </a>
+                                                            <a class="receipt-link" href="payment_receipt.php?reservation_id=<?= $resId ?>&amp;download=1">
+                                                                <?= pr_icon('download', 'pr-icon pr-icon--sm') ?>
+                                                                <span>Download PDF</span>
+                                                            </a>
+                                                        </div>
                                                     <?php endif; ?>
                                                 </td>
                                                 <td>
@@ -1623,7 +1646,7 @@ if ($view === 'courts' && $mode === 'add') {
                                     </tbody>
                                 </table>
                             </div>
-                            <?php ownerPagination($reservations, $params, 'reservation_page', 'Reservation pages', 'reservations'); ?>
+                            <?php ownerPagination($reservations, $params, 'reservation_page', 'Reservation pages', 'reservations', 5); ?>
 
                             <?php foreach ($reservationDialogs as $item): ?>
                                 <?php

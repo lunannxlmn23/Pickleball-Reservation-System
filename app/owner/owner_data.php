@@ -154,7 +154,7 @@ function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
         ORDER BY c.court_name, c.court_id", [$ownerId, $facilityId]);
 }
 
-function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, string $status, string $type, int $page): array
+function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, string $status, string $type, int $page, int $size = 20): array
 {
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id
         JOIN facilities f ON f.facility_id=a.facility_id JOIN barangays b ON b.barangay_id=f.barangay_id
@@ -174,7 +174,7 @@ function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, s
     }
     $photoCol = ownerHasCourtPhotoColumn($db) ? 'c.photo_path' : 'NULL AS photo_path';
     return ownerPage($db,$from,"c.court_id,c.court_name,c.court_status,c.hourly_rate,c.deposit_percent,$photoCol",
-        'c.court_name,c.court_id',$values,$page);
+        'c.court_name,c.court_id',$values,$page,$size);
 }
 
 function ownerPage(mysqli $db, string $from, string $select, string $order, array $params, int $requested, int $size = 20): array
