@@ -311,8 +311,11 @@ try {
             throw new OwnerError('Court not available.', 404);
         }
         $activeCourtsCount = count(array_filter($courts, static fn (array $c): bool => $c['court_status'] === 'Active'));
-        $grace = (int) $facility['no_show_grace_minutes'];
         if ($view === 'settings') {
+            $hasBookingRules = playerHasColumn(playerSchemaCapabilities($db), 'facilities', 'booking_rules');
+            if ($hasBookingRules) {
+                $facility['booking_rules'] = ownerRows($db, 'SELECT booking_rules FROM facilities WHERE facility_id = ?', [$facilityId])[0]['booking_rules'];
+            }
             try {
                 $paymentInstructions = $db->execute_query("SELECT i.instructions FROM facility_payment_instructions i
                     JOIN facility_owners a ON a.facility_id=i.facility_id
@@ -355,7 +358,7 @@ try {
             }
         }
         if ($view === 'dashboard') {
-            $metrics = ownerDashboardMetrics($db, $ownerId, $facilityId, $grace);
+            $metrics = ownerDashboardMetrics($db, $ownerId, $facilityId);
             $portfolio = ownerPortfolioMetrics($db, $ownerId);
         }
         if (in_array($view, ['refunds_due', 'earnings'], true)) {
@@ -1527,30 +1530,41 @@ if ($view === 'courts' && $mode === 'add') {
                                             <?php
                                             $resId = (int) $booking['reservation_id'];
                                             $resDialogId = 'reservation-dialog-' . $resId;
-                                            $canCancel = ownerCanCancelReservation($booking['reservation_status'], $booking['hold_expires_at'], $booking['start_time'], $nowUtc);
+                                            $protectedHold = !empty($booking['protected_hold']);
+                                            $canCancel = !$protectedHold && ownerCanCancelReservation($booking['reservation_status'],
+                                                $booking['hold_expires_at'], $booking['start_time'], $booking['end_time'], $nowUtc);
                                             $resultActions = array_filter([
                                                 'check_in' => 'Check In',
-                                                'mark_completed' => 'Check Out / Complete',
+                                                'mark_completed' => 'Mark as Completed',
                                                 'mark_no_show' => 'Mark No-Show',
                                             ], fn ($action) => ownerResultAllowed($action, $booking['reservation_status'], $booking['check_in'],
-                                                $booking['start_time'], (int) ($booking['no_show_grace_snapshot'] ?? $grace), $nowUtc), ARRAY_FILTER_USE_KEY);
+                                                $booking['start_time'], $booking['end_time'], $nowUtc), ARRAY_FILTER_USE_KEY);
+                                            $attendanceLabel = match (true) {
+                                                $booking['check_in'] === null => '',
+                                                $booking['check_in'] < $booking['start_time'] || $booking['check_in'] >= $booking['end_time'] => 'Check-in outside slot',
+                                                $booking['check_out'] !== null => 'Checked out',
+                                                default => 'Checked in',
+                                            };
 
-                                            $isPendingOrHeld = in_array($booking['reservation_status'], ['Pending', 'Held'], true);
+                                            $isPending = $booking['reservation_status'] === 'Pending';
+                                            $isPendingOrHeld = $isPending || ($booking['reservation_status'] === 'Held'
+                                                && ($protectedHold || $booking['hold_expires_at'] > $nowUtc));
                                             $free = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] === 0.0;
-                                            $newReceipt = $booking['reservation_status'] === 'Pending' && $booking['payment_status'] === 'Pending Verification'
-                                                && $booking['receipt_path'] !== null && $booking['submitted_at'] !== null
+                                            $newReceipt = ($isPending || $protectedHold) && $booking['payment_status'] === 'Pending Verification'
+                                                && !empty($booking['receipt_path']) && $booking['submitted_at'] !== null
                                                 && $booking['agreed_amount'] !== null && $booking['deposit_amount_snapshot'] !== null
                                                 && (float) $booking['payment_amount'] === (float) $booking['deposit_amount_snapshot'];
                                             $paid = $booking['agreed_amount'] !== null && (float) $booking['agreed_amount'] > 0.0
                                                 && $booking['payment_status'] === 'Paid' && $booking['verified_by'] !== null
                                                 && $booking['verified_at'] !== null && (float) $booking['payment_amount'] === (float) $booking['agreed_amount'];
-                                            $canConfirm = $isPendingOrHeld && ($free || $newReceipt || $paid);
+                                            $canConfirm = $isPendingOrHeld && ($free || $newReceipt || $paid || ($isPending && !empty($booking['demo_paid_at'])));
 
                                             $reservationDialogs[] = [
                                                 'id' => $resDialogId,
                                                 'booking' => $booking,
                                                 'canCancel' => $canCancel,
                                                 'resultActions' => $resultActions,
+                                                'attendanceLabel' => $attendanceLabel,
                                                 'isPendingOrHeld' => $isPendingOrHeld,
                                                 'free' => $free,
                                                 'newReceipt' => $newReceipt,
@@ -1601,10 +1615,8 @@ if ($view === 'courts' && $mode === 'add') {
                                                 </td>
                                                 <td>
                                                     <span class="pr-badge <?= ownerBadgeClass((string) $booking['reservation_status']) ?> pr-badge--dot"><?= ownerEscape($booking['reservation_status']) ?></span>
-                                                    <?php if ($booking['check_out'] !== null): ?>
-                                                        <span class="pr-cell-sub">Checked out</span>
-                                                    <?php elseif ($booking['check_in'] !== null): ?>
-                                                        <span class="pr-cell-sub">Checked in</span>
+                                                    <?php if ($attendanceLabel !== ''): ?>
+                                                        <span class="pr-cell-sub"><?= ownerEscape($attendanceLabel) ?></span>
                                                     <?php endif; ?>
                                                     <?php if ($booking['refund_required'] || !empty($booking['refund_status'])): ?>
                                                         <span class="pr-cell-sub">Refund: <strong><?= ownerEscape($booking['refund_status'] ?? ($booking['refund_done_at'] === null ? 'Required' : 'Recorded')) ?></strong></span>
@@ -1628,12 +1640,18 @@ if ($view === 'courts' && $mode === 'add') {
                                                                 <button class="pr-btn pr-btn--secondary pr-btn--sm" type="submit">Check In</button>
                                                             </form>
                                                         <?php elseif (isset($resultActions['mark_completed'])): ?>
-                                                            <form method="post" action="actions.php" data-owner-action data-confirm="Check out this player and mark the reservation as Completed?">
+                                                            <form method="post" action="actions.php" data-owner-action
+                                                                  data-confirm="<?= $nowUtc < $booking['end_time'] ? 'Confirm the Player voluntarily finished early and mark the reservation as Completed?' : 'Check out this Player and mark the reservation as Completed?' ?>">
                                                                 <?php ownerActionFields('mark_completed', 'reservation_id', $resId); ?>
                                                                 <button class="pr-btn pr-btn--primary pr-btn--sm" type="submit" title="Check out player and mark Completed">
                                                                     <?= pr_icon('check', 'pr-icon pr-icon--sm') ?>
                                                                     <span>Check Out</span>
                                                                 </button>
+                                                            </form>
+                                                        <?php elseif (isset($resultActions['mark_no_show'])): ?>
+                                                            <form method="post" action="actions.php" data-owner-action data-confirm="Mark this reservation as No-Show?">
+                                                                <?php ownerActionFields('mark_no_show', 'reservation_id', $resId); ?>
+                                                                <button class="pr-btn pr-btn--danger pr-btn--sm" type="submit">Mark No-Show</button>
                                                             </form>
                                                         <?php endif; ?>
                                                         <button type="button" class="pr-action-icon pr-action-icon--view" data-dialog-open="<?= ownerEscape($resDialogId) ?>" title="View Reservation Details &amp; Actions" aria-label="View reservation details for <?= ownerEscape($booking['booking_reference']) ?>">
@@ -1686,9 +1704,7 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <div class="pr-kv">
                                                     <span>Attendance</span>
                                                     <strong class="pr-mono">
-                                                        <?php if ($booking['check_out'] !== null): ?>Checked out
-                                                        <?php elseif ($booking['check_in'] !== null): ?>Checked in
-                                                        <?php else: ?>Not checked in<?php endif; ?>
+                                                        <?= ownerEscape($item['attendanceLabel'] ?: 'Not checked in') ?>
                                                     </strong>
                                                 </div>
                                             </div>
@@ -1710,14 +1726,27 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <?php endif; ?>
                                                 <?php if ($booking['cancelled_at'] !== null): ?>
                                                     <div class="pr-kv"><span>Cancelled At</span><strong class="pr-mono"><?= ownerEscape(ownerManilaTime($booking['cancelled_at'])) ?></strong></div>
+                                                    <?php $cancellation = json_decode($booking['cancellation_details'] ?? '', true) ?: []; ?>
+                                                    <?php if (isset(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category'] ?? ''])): ?>
+                                                        <div class="pr-kv"><span>Category</span><strong><?= ownerEscape(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category']]) ?></strong></div>
+                                                    <?php endif; ?>
                                                     <div class="pr-kv"><span>Reason</span><strong><?= ownerEscape($booking['cancellation_reason']) ?></strong></div>
+                                                    <?php if (!empty($cancellation['misconduct_rule'])): ?>
+                                                        <div class="pr-kv"><span>Disclosed Rule Cited</span><strong><?= ownerEscape($cancellation['misconduct_rule']) ?></strong></div>
+                                                    <?php endif; ?>
+                                                    <?php if (!empty($cancellation['refund_withheld'])): ?>
+                                                        <div class="pr-kv"><span>Original Refund Decision</span><strong>No new refund recorded at cancellation</strong></div>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
                                                 <?php if ($booking['refund_required'] || !empty($booking['refund_status'])): ?>
                                                     <div class="pr-kv">
                                                         <span>Refund</span>
                                                         <strong>
                                                             <?= ownerEscape($booking['refund_status'] ?? ($booking['refund_done_at'] === null ? 'Required' : 'Recorded')) ?>
-                                                            <?php if ($booking['refund_required'] && $booking['refund_done_at'] === null): ?>
+                                                            <?php if ($booking['refund_status'] === 'Required'): ?>
+                                                                <?php if ($booking['refund_due_amount'] !== null): ?>
+                                                                    · <?= ownerEscape(ownerAmount($booking['refund_due_amount'])) ?> due
+                                                                <?php endif; ?>
                                                                 · <a href="?view=refunds_due&amp;facility=<?= $facilityId ?>" style="text-decoration:underline;">Open Refunds Due</a>
                                                             <?php endif; ?>
                                                         </strong>
@@ -1781,10 +1810,16 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <?php if ($item['resultActions']): ?>
                                                     <div style="display:flex;flex-wrap:wrap;gap:10px;">
                                                         <?php foreach ($item['resultActions'] as $resAction => $resLabel): ?>
-                                                            <form method="post" action="actions.php" data-owner-action data-confirm="<?= ownerEscape($resLabel . '?') ?>">
+                                                            <form method="post" action="actions.php" data-owner-action
+                                                                  data-confirm="<?= ownerEscape($resAction === 'mark_completed' && $nowUtc < $booking['end_time']
+                                                                      ? 'Confirm the Player voluntarily finished early and mark the reservation as Completed?' : $resLabel . '?') ?>">
                                                                 <?php ownerActionFields($resAction, 'reservation_id', $resId); ?>
                                                                 <?php ownerFormFeedback(); ?>
-                                                                <button class="pr-btn <?= $resAction === 'mark_no_show' ? 'pr-btn--danger' : ($resAction === 'mark_completed' ? 'pr-btn--primary' : 'pr-btn--secondary') ?>" type="submit">
+                                                                <button class="pr-btn <?= match ($resAction) {
+                                                                    'mark_completed' => 'pr-btn--primary',
+                                                                    'mark_no_show' => 'pr-btn--danger',
+                                                                    default => 'pr-btn--secondary',
+                                                                } ?>" type="submit">
                                                                     <?= ownerEscape($resLabel) ?>
                                                                 </button>
                                                             </form>
@@ -1793,14 +1828,49 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <?php endif; ?>
 
                                                 <?php if ($item['canCancel']): ?>
-                                                    <form method="post" action="actions.php" class="res-reject-form" data-owner-action
-                                                          data-confirm="<?= $booking['reservation_status'] === 'Confirmed' ? 'Cancel this Confirmed reservation and record a full refund requirement?' : 'Cancel this unpaid hold?' ?>">
+                                                    <?php
+                                                    $cancelPrompt = match ($booking['reservation_status']) {
+                                                        'Held' => 'Cancel this unpaid hold?',
+                                                        'Confirmed' => 'Cancel this Confirmed reservation?',
+                                                        'Checked In' => 'Cancel this checked-in reservation?',
+                                                    };
+                                                    ?>
+                                                    <form method="post" action="actions.php" class="res-reject-form" data-owner-action data-cancellation-preview
+                                                          data-refund-balance="<?= ownerEscape(ownerAmount($booking['refundable_balance'])) ?>"
+                                                          data-zero-refund="<?= ownerEscape(ownerAmount('0.00')) ?>"
+                                                          data-existing-refund="<?= (int) $booking['existing_refund_obligation'] ?>"
+                                                          data-slot-start="<?= strtotime($booking['start_time'] . ' UTC') * 1000 ?>"
+                                                          data-confirm="<?= ownerEscape($cancelPrompt) ?>"
+                                                          <?php if ($booking['reservation_status'] === 'Checked In'): ?>
+                                                              data-cancel-until="<?= strtotime($booking['end_time'] . ' UTC') * 1000 ?>"
+                                                          <?php endif; ?>>
                                                         <?php ownerActionFields('cancel_reservation', 'reservation_id', $resId); ?>
                                                         <?php ownerFormFeedback(); ?>
                                                         <label class="pr-field">
-                                                            <span>Cancel Reservation (Reason Required)</span>
-                                                            <textarea class="pr-textarea" name="reason" required maxlength="1000" placeholder="<?= $booking['reservation_status'] === 'Confirmed' ? 'Required reason (Confirmed bookings are flagged for a full manual refund)…' : 'Required reason for cancelling this hold…' ?>"></textarea>
+                                                            <span>Cancellation Category</span>
+                                                            <select class="pr-input" name="cancellation_category" required>
+                                                                <option value="">Select a category</option>
+                                                                <?php foreach (RESERVATION_CANCELLATION_CATEGORIES as $key => $label): ?>
+                                                                    <option value="<?= ownerEscape($key) ?>"><?= ownerEscape($label) ?></option>
+                                                                <?php endforeach; ?>
+                                                            </select>
                                                         </label>
+                                                        <label class="pr-field" data-misconduct-rule hidden>
+                                                            <span>Facility Rule Disclosed at Booking</span>
+                                                            <select class="pr-input" name="misconduct_rule" disabled>
+                                                                <option value="">No applicable disclosed rule</option>
+                                                                <?php foreach (reservationDisclosedRules($booking['cancellation_policy_snapshot']) as $index => $rule): ?>
+                                                                    <option value="<?= $index + 1 ?>"><?= ownerEscape($rule) ?></option>
+                                                                <?php endforeach; ?>
+                                                            </select>
+                                                        </label>
+                                                        <label class="pr-field">
+                                                            <span>Cancel Reservation (Detailed Reason Required)</span>
+                                                            <textarea class="pr-textarea" name="reason" required maxlength="1000" placeholder="Describe what happened. If citing misconduct, explain how the Player violated the selected rule."></textarea>
+                                                        </label>
+                                                        <div class="pr-kv"><span>Verified Payment</span><strong><?= ownerEscape(ownerAmount($booking['verified_payment'])) ?></strong></div>
+                                                        <div class="pr-kv"><span>Calculated Refund Amount</span><strong data-refund-preview aria-live="polite"><?= ownerEscape(ownerAmount($booking['refundable_balance'])) ?></strong></div>
+                                                        <p class="pr-small">Refunds return verified payments less completed refunds. During the slot, documented misconduct involving a rule disclosed before booking can prevent a new refund. Existing refund obligations stay in effect.</p>
                                                         <button class="pr-btn pr-btn--danger-solid" type="submit" style="justify-self:start;">
                                                             <?= pr_icon('ban', 'pr-icon pr-icon--sm') ?>
                                                             <span>Confirm Cancellation</span>
@@ -1879,6 +1949,13 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <span>Description</span>
                                                 <textarea class="pr-textarea" name="description" maxlength="2000" placeholder="Describe your facility, parking, lighting, or arrival notes…"><?= ownerEscape($facility['description'] ?? '') ?></textarea>
                                             </label>
+                                            <?php if ($hasBookingRules): ?>
+                                                <label class="pr-field">
+                                                    <span>Facility Rules for Bookings</span>
+                                                    <textarea class="pr-textarea" name="booking_rules" maxlength="600"><?= ownerEscape($facility['booking_rules'] ?? '') ?></textarea>
+                                                    <span class="pr-small">Enter one rule per line. Players see these rules before booking. Changes apply to new bookings.</span>
+                                                </label>
+                                            <?php endif; ?>
                                             <div class="pr-form-actions">
                                                 <button class="pr-btn pr-btn--primary" type="submit">Save Changes</button>
                                             </div>
@@ -2002,22 +2079,10 @@ if ($view === 'courts' && $mode === 'add') {
                                 <div class="pr-card-head">
                                     <div>
                                         <h2 id="attendance-heading" class="pr-card-title"><?= pr_icon('clock') ?><span>Attendance &amp; No-Show Policy</span></h2>
-                                        <p class="pr-small" style="margin-top:2px;">Control the grace window before marking No-Show.</p>
                                     </div>
                                 </div>
                                 <div class="pr-card-body">
-                                    <form method="post" action="actions.php" class="pr-form-stack" data-owner-action>
-                                        <?php ownerActionFields('save_no_show_grace', 'facility_id', $facilityId); ?>
-                                        <?php ownerFormFeedback(); ?>
-                                        <label class="pr-field">
-                                            <span>Grace Period After Slot Start (minutes)</span>
-                                            <input class="pr-input pr-mono" type="number" name="grace_minutes" required min="0" max="1440" value="<?= $grace ?>">
-                                            <span class="pr-field-help">Default is 15 minutes (0–1440 allowed). No-Show can only be marked after this window with no check-in.</span>
-                                        </label>
-                                        <div class="pr-form-actions">
-                                            <button class="pr-btn pr-btn--primary" type="submit">Save Grace Period</button>
-                                        </div>
-                                    </form>
+                                    <p class="pr-small">Check in players during the scheduled slot. Once the slot ends, use Mark No-Show in Reservations for confirmed bookings with no valid check-in.</p>
                                 </div>
                             </section>
                         </div>
@@ -2313,6 +2378,7 @@ if ($view === 'courts' && $mode === 'add') {
             create_schedule: ['Time Slot Added Successfully', 'Time Slot Could Not Be Added'],
             block_schedule: ['Time Slot Blocked', 'Could Not Block Time Slot'],
             reopen_schedule: ['Time Slot Reopened', 'Could Not Reopen Time Slot'],
+            mark_no_show: ['Reservation Marked No-Show', 'Could Not Mark No-Show'],
             save_profile: ['Profile Updated', 'Could Not Update Profile'],
             change_password: ['Password Updated', 'Could Not Update Password'],
             save_facility_profile: ['Facility Info Saved', 'Could Not Save Facility Info'],
@@ -2454,11 +2520,52 @@ if ($view === 'courts' && $mode === 'add') {
             }
         };
 
+        document.querySelectorAll('[data-cancellation-preview]').forEach((form) => {
+            const category = form.elements.cancellation_category;
+            const rule = form.elements.misconduct_rule;
+            const field = form.querySelector('[data-misconduct-rule]');
+            const preview = form.querySelector('[data-refund-preview]');
+            const reason = form.elements.reason;
+            const update = () => {
+                const misconduct = category.value === 'misconduct';
+                field.hidden = !misconduct;
+                rule.disabled = !misconduct;
+                const withheld = misconduct && rule.value && form.dataset.existingRefund === '0'
+                    && Date.now() >= Number(form.dataset.slotStart);
+                preview.textContent = withheld ? form.dataset.zeroRefund : form.dataset.refundBalance;
+            };
+            category.addEventListener('change', update);
+            rule.addEventListener('change', update);
+            reason.addEventListener('input', () => reason.setCustomValidity(reason.value.trim() ? '' : 'Enter a detailed reason.'));
+            update();
+            const untilStart = Number(form.dataset.slotStart) - Date.now();
+            if (untilStart > 0 && untilStart <= 2147483647) window.setTimeout(update, untilStart);
+        });
+
+        document.querySelectorAll('[data-cancel-until]').forEach((form) => {
+            const removeAtSlotEnd = () => {
+                const remaining = Number(form.dataset.cancelUntil) - Date.now();
+                if (remaining <= 0) form.remove();
+                else window.setTimeout(removeAtSlotEnd, Math.min(remaining, 2147483647));
+            };
+            removeAtSlotEnd();
+        });
+
         document.addEventListener('submit', async (event) => {
             const form = event.target;
             if (!(form instanceof HTMLFormElement) || !form.matches('[data-schedule-action], [data-owner-action]')) return;
             event.preventDefault();
+            if (form.hasAttribute('data-cancellation-preview') && !form.elements.reason.value.trim()) {
+                form.elements.reason.setCustomValidity('Enter a detailed reason.');
+                form.elements.reason.reportValidity();
+                return;
+            }
             if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
+            if (form.dataset.cancelUntil && Date.now() >= Number(form.dataset.cancelUntil)) {
+                form.remove();
+                showToast({ type: 'error', title: 'Cancellation Closed', message: 'The scheduled slot has ended.' });
+                return;
+            }
             const actionName = form.querySelector('input[name="action"]')?.value || '';
             const [successTitle, errorTitle] = ACTION_TITLES[actionName] || ['Changes Saved', 'Action Could Not Be Completed'];
             const button = form.querySelector('button[type="submit"]');

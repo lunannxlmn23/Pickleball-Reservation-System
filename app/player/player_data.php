@@ -7,6 +7,13 @@ denyDirectAccess(__FILE__);
 
 final class PlayerError extends RuntimeException {}
 
+// Normal receipt submissions move Held to Pending atomically. Keep older
+// Held rows with payment evidence from being released as unpaid holds.
+const RESERVATION_HOLD_PROTECTED = "EXISTS (SELECT 1 FROM payments p WHERE p.reservation_id = r.reservation_id
+    AND (p.payment_status = 'Paid' OR (p.payment_status = 'Pending Verification'
+        AND p.receipt_path <> '' AND p.submitted_at < r.hold_expires_at
+        AND p.amount = r.deposit_amount_snapshot)))";
+
 function playerAmountCents(string $amount): int
 {
     if (!preg_match('/\A(\d{1,8})\.(\d{2})\z/', $amount, $parts)) {
@@ -71,7 +78,7 @@ function playerSchemaCapabilities(mysqli $db): array
         WHERE TABLE_SCHEMA = DATABASE()
             AND TABLE_NAME IN ('reservations', 'courts', 'court_photos', 'court_schedules', 'platform_settings', 'disputes',
                 'facility_payment_instructions', 'player_notification_preferences', 'reservation_reviews', 'review_reports',
-                'paymongo_demo_checkouts')")->fetch_all(MYSQLI_ASSOC);
+                'paymongo_demo_checkouts', 'payments', 'facilities')")->fetch_all(MYSQLI_ASSOC);
     $columns = [];
     foreach ($rows as $row) {
         $columns[$row['TABLE_NAME']][$row['COLUMN_NAME']] = $row['COLUMN_TYPE'];
@@ -96,6 +103,11 @@ function playerRefundRequestsAvailable(array $schema): bool
     return str_contains($schema['columns']['reservations']['cancelled_by'] ?? '', "'player'")
         && playerHasColumn($schema, 'reservations', 'refund_required_at')
         && playerHasColumn($schema, 'reservations', 'refund_done_at');
+}
+
+function playerBookingRulesToken(int $slot, string $rules): string
+{
+    return hash_hmac('sha256', $slot . "\n" . $rules, $_SESSION['booking_rules_key']);
 }
 
 function playerReservationAudit(mysqli $db, ?int $actor, string $action, int $reservationId, ?string $previous, string $status): void
@@ -158,6 +170,23 @@ function playerCalendarCondition(array $schema): string
         END";
 }
 
+// Candidate slot s may overlap a legacy or off-grid slot on the same court.
+function playerSlotHasConflict(array $schema, bool $lock = false): string
+{
+    $holdExpiry = playerHasColumn($schema, 'reservations', 'hold_expires_at')
+        ? "(r.reservation_status <> 'Held' OR r.hold_expires_at IS NULL OR r.hold_expires_at > UTC_TIMESTAMP())"
+        : "r.reservation_status <> 'Held'";
+    if (playerHasColumn($schema, 'reservations', 'hold_expires_at') && playerHasColumn($schema, 'reservations', 'deposit_amount_snapshot')
+        && playerHasColumn($schema, 'payments', 'receipt_path') && playerHasColumn($schema, 'payments', 'submitted_at')) {
+        $holdExpiry = "($holdExpiry OR " . RESERVATION_HOLD_PROTECTED . ')';
+    }
+    return "EXISTS (SELECT 1 FROM court_schedules booked JOIN reservations r ON r.schedule_id=booked.schedule_id
+        WHERE booked.court_id=s.court_id AND booked.start_time<s.end_time AND booked.end_time>s.start_time
+            AND booked.end_time>UTC_TIMESTAMP()
+            AND ((r.reservation_status IN ('Pending','Approved','Confirmed','Checked In','Held') AND $holdExpiry)
+                OR r.reservation_status='Completed')" . ($lock ? ' LIMIT 1 FOR UPDATE OF r' : '') . ')';
+}
+
 function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day, array $schema,
     string $type = '', ?int $court = null, ?DateTimeImmutable $through = null, ?int $barangay = null,
     bool $allUpcoming = false): array
@@ -167,18 +196,11 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
     $depositColumn = playerHasColumn($schema, 'courts', 'deposit_percent') ? 'c.deposit_percent' : 'NULL';
     $photoColumn = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
     $calendar = playerCalendarCondition($schema);
-    $holdExpiry = playerHasColumn($schema, 'reservations', 'hold_expires_at')
-        ? "(r.reservation_status <> 'Held' OR r.hold_expires_at IS NULL OR r.hold_expires_at > UTC_TIMESTAMP())"
-        : "r.reservation_status <> 'Held'";
-    if (playerHasColumn($schema, 'reservations', 'active_schedule_id')) {
-        $activeReservations = "r.active_schedule_id = s.schedule_id AND $holdExpiry";
-    } else {
-        $activeReservations = "r.schedule_id = s.schedule_id
-            AND r.reservation_status IN ('Pending', 'Approved', 'Confirmed', 'Checked In', 'Held') AND $holdExpiry";
-    }
+    $conflict = playerSlotHasConflict($schema);
+    $bookingRules = playerHasColumn($schema, 'facilities', 'booking_rules') ? 'f.booking_rules' : 'NULL';
     $dateRange = $allUpcoming ? 's.start_time >= ?' : 's.start_time >= ? AND s.start_time < ?';
     $sql = "SELECT f.facility_id, f.facility_name, f.address, f.description, f.facility_type, b.barangay_name,
-            c.court_id, c.court_name, c.hourly_rate, $depositColumn AS deposit_percent, $photoColumn AS photo_path,
+            c.court_id, c.court_name, c.hourly_rate, $depositColumn AS deposit_percent, $photoColumn AS photo_path, $bookingRules AS booking_rules,
             s.schedule_id, s.start_time, s.end_time
         FROM facilities f
         JOIN barangays b ON b.barangay_id = f.barangay_id
@@ -190,9 +212,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
             AND $dateRange
             AND s.start_time > UTC_TIMESTAMP()
             AND s.end_time = TIMESTAMPADD(HOUR,1,s.start_time)
-            AND NOT EXISTS (
-                SELECT 1 FROM reservations r WHERE $activeReservations
-            )";
+            AND NOT $conflict";
     $values = $allUpcoming ? [$start] : [$start, $end];
     if ($search !== '') {
         $sql .= " AND (f.facility_name LIKE ? ESCAPE '!' OR f.address LIKE ? ESCAPE '!' OR b.barangay_name LIKE ? ESCAPE '!' OR c.court_name LIKE ? ESCAPE '!')";
@@ -225,7 +245,13 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
     $depositPercent = playerHasColumn($schema, 'reservations', 'deposit_percent_snapshot') ? 'r.deposit_percent_snapshot' : 'NULL';
     $policy = playerHasColumn($schema, 'reservations', 'cancellation_policy_snapshot') ? 'r.cancellation_policy_snapshot' : 'NULL';
     $rejection = playerHasColumn($schema, 'reservations', 'rejection_reason') ? 'r.rejection_reason' : 'NULL';
-    $refundFields = playerRefundRequestsAvailable($schema) ? 'r.cancelled_by, r.refund_done_at' : 'NULL AS cancelled_by, NULL AS refund_done_at';
+    $hasRefunds = playerRefundRequestsAvailable($schema);
+    $refundFields = $hasRefunds ? 'r.cancelled_by, r.refund_done_at, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS refund_due_amount,
+        (' . RESERVATION_REFUND_PAID_AMOUNT . ') AS refund_paid_amount'
+        : 'NULL AS cancelled_by, NULL AS refund_done_at, NULL AS refund_due_amount, NULL AS refund_paid_amount';
+    $refundJoin = $hasRefunds ? 'LEFT JOIN refunds f ON f.payment_id=p.payment_id' : '';
+    $cancellationAudit = $hasRefunds ? RESERVATION_CANCELLATION_AUDIT : '';
+    $cancellationDetails = $hasRefunds ? 'cancellation.details' : 'NULL';
     $photoColumn = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
     $demoJoin = playerHasColumn($schema, 'paymongo_demo_checkouts', 'checkout_id');
     $demoId = playerHasColumn($schema, 'paymongo_demo_checkouts', 'intent_id') ? 'COALESCE(d.intent_id, d.checkout_id)' : 'd.checkout_id';
@@ -235,14 +261,17 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
     return $db->execute_query("SELECT r.reservation_id, r.booking_reference, r.reservation_status,
             $agreedAmount AS agreed_amount, $depositAmount AS deposit_amount_snapshot, $holdExpires AS hold_expires_at,
             $depositPercent AS deposit_percent_snapshot, $policy AS cancellation_policy_snapshot,
-            $rejection AS rejection_reason, r.cancellation_reason, $refundFields,
-            f.facility_name, f.facility_id, f.address, f.facility_type, f.description, c.court_name, $photoColumn AS photo_path, s.start_time, s.end_time,
-            p.payment_status, p.amount AS recorded_payment, p.receipt_path IS NOT NULL AS has_receipt, t.check_in, $demoFields
+            $rejection AS rejection_reason, r.cancellation_reason, $refundFields, $cancellationDetails AS cancellation_details,
+            facility.facility_name, facility.facility_id, facility.address, facility.facility_type, facility.description,
+            c.court_name, $photoColumn AS photo_path, s.start_time, s.end_time,
+            p.payment_status, p.amount AS recorded_payment, p.receipt_path IS NOT NULL AS has_receipt, t.check_in, t.check_out, $demoFields
         FROM reservations r
         JOIN court_schedules s ON s.schedule_id = r.schedule_id
         JOIN courts c ON c.court_id = s.court_id
-        JOIN facilities f ON f.facility_id = c.facility_id
+        JOIN facilities facility ON facility.facility_id = c.facility_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
+        $refundJoin
+        $cancellationAudit
         LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
         $demoTable
         WHERE r.player_id = ? AND LOCATE(?, c.court_name)>0 AND (?='' OR r.reservation_status=?)

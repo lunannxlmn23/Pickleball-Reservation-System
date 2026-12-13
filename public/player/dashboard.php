@@ -156,7 +156,12 @@ try {
                 $depositCents = playerDepositCents($rateCents,$percent);
                 $bookingReady = $bookingReady && $percent >= $rules['deposit_min_percent'] && $percent <= $rules['deposit_max_percent'];
                 $demoAvailable = paymongoDemoKey() !== null && playerHasColumn($schema, 'paymongo_demo_checkouts', 'checkout_id');
-                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'courtPhotos', 'demoAvailable');
+                $disclosedRulesToken = null;
+                if (!empty($selected['booking_rules'])) {
+                    $_SESSION['booking_rules_key'] ??= bin2hex(random_bytes(32));
+                    $disclosedRulesToken = playerBookingRulesToken((int) $selected['schedule_id'], $selected['booking_rules']);
+                }
+                $dashboardData = compact('selected', 'court', 'filters', 'rateCents', 'depositCents', 'percent', 'bookingReady', 'courtPhotos', 'demoAvailable', 'disclosedRulesToken');
             } elseif ($step === 'time') {
                 $dayKey = $date->format('Y-m-d');
                 $daySchedules = $db->execute_query('SELECT schedule_id,start_time,end_time FROM court_schedules

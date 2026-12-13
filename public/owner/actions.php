@@ -71,7 +71,8 @@ runAuthPost(static function (): void {
             'block_schedule' => ['schedule_id', 'reason'],
             'reopen_schedule' => ['schedule_id'],
             'confirm_reservation' => ['reservation_id'],
-            'reject_reservation', 'cancel_reservation' => ['reservation_id', 'reason'],
+            'reject_reservation' => ['reservation_id', 'reason'],
+            'cancel_reservation' => ['reservation_id', 'reason', 'cancellation_category', 'misconduct_rule'],
             'check_in', 'mark_completed', 'mark_no_show' => ['reservation_id'],
             'record_refund' => ['reservation_id', 'refund_reference'],
             'create_first_court' => ['barangay_id', 'address', 'facility_type', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
@@ -83,7 +84,7 @@ runAuthPost(static function (): void {
             'remove_date_hours' => ['court_id', 'local_date'],
             'save_no_show_grace' => ['facility_id', 'grace_minutes'],
             'save_payment_instructions' => ['facility_id', 'instructions'],
-            'save_facility_profile' => ['facility_id','facility_name','address','contact_number','description'],
+            'save_facility_profile' => ['facility_id','facility_name','address','contact_number','description','booking_rules'],
             'publish_listing' => ['facility_id'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
@@ -101,6 +102,8 @@ runAuthPost(static function (): void {
         $start = $action === 'create_schedule' ? ownerManilaDate(postString('start'), 'Y-m-d\TH:i') : null;
         $reasonLimit = $action === 'block_schedule' ? 255 : 1000;
         $reason = in_array('reason', $fields, true) ? trim(postString('reason')) : null;
+        $category = postString('cancellation_category');
+        $misconductRule = postString('misconduct_rule');
         if ($action === 'record_refund') {
             $reason = ownerText('refund_reference', 500);
         }
@@ -126,7 +129,7 @@ runAuthPost(static function (): void {
                 'save_facility_profile' => ownerSaveFacilityProfile($db, $ownerId, $id),
                 'publish_listing' => ownerPublishListing($db, $ownerId, $id),
                 'create_schedule', 'block_schedule', 'reopen_schedule' => ownerChangeSchedule($db, $ownerId, $action, $id, $start, $reason),
-                default => ownerReservationChange($db, $ownerId, $action, $id, $reason),
+                default => ownerReservationChange($db, $ownerId, $action, $id, $reason, $category, $misconductRule),
             };
             $db->commit();
         } catch (Throwable $error) {

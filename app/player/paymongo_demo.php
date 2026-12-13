@@ -209,7 +209,7 @@ function paymongoDemoVerify(mysqli $db, string $checkout, ?string &$providerStat
         }
         if ($booking['payment_id'] === null) {
             $id = (int) $booking['reservation_id'];
-            $db->execute_query("UPDATE reservations SET reservation_status='Confirmed', hold_expires_at=NULL
+            $db->execute_query("UPDATE reservations SET reservation_status='Pending', hold_expires_at=NULL
                 WHERE reservation_id=? AND reservation_status='Held' AND hold_expires_at>UTC_TIMESTAMP()", [$id]);
             if ($db->affected_rows !== 1) {
                 $db->commit();
@@ -217,7 +217,7 @@ function paymongoDemoVerify(mysqli $db, string $checkout, ?string &$providerStat
             }
             $db->execute_query('UPDATE paymongo_demo_checkouts SET payment_id=?, payment_method=?, paid_at=UTC_TIMESTAMP()
                 WHERE reservation_id=?', [$paid['id'], $methods[$method] ?? null, $id]);
-            playerReservationAudit($db, null, 'confirm_paymongo_demo', $id, 'Held', 'Confirmed');
+            playerReservationAudit($db, null, 'submit_paymongo_demo', $id, 'Held', 'Pending');
         }
         $db->commit();
         return true;

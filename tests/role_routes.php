@@ -94,7 +94,7 @@ $helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owne
     'app/player/disputes.php', 'app/player/account.php', 'app/player/paymongo_demo.php', 'app/views/player/dashboard.php', 'app/admin/operations.php', 'app/views/admin/operations.php'];
 $files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
     ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'app/shared/payment_receipt.php',
-    'app/shared/refund_policy.php', 'public/notification_read.php',
+    'app/shared/refund_policy.php', 'app/shared/reservation_lifecycle.php', 'public/notification_read.php',
     'app/views/shared/dashboard_layout.php', 'app/views/shared/icons.php', 'app/shared/request_limits.php',
     'app/shared/request_path.php', 'app/shared/reviews.php', 'app/shared/barangays.php', 'public/index.php', 'public/landing_page.php', 'public/login.php',
     'public/register.php', 'public/list_your_courts.php', 'app/owner/application_fields.php',
@@ -203,9 +203,10 @@ PHP);
     request('notification_read.php', ['role' => 'owner', 'method' => 'POST', 'post' => $markAll, 'suspended' => true], 403);
     request('notification_read.php', ['role' => 'owner', 'method' => 'POST',
         'post' => array_replace($markOne, ['notification_id' => '18446744073709551616'])], 400);
-    foreach (['reservations', 'courts', 'schedule', 'schedules', 'disputes', 'payments'] as $view) {
+    foreach (['reservations', 'courts', 'schedule', 'schedules', 'payments'] as $view) {
         request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => $view]], 404);
     }
+    request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'disputes']], 200);
     foreach (['applications', 'listings', 'users', 'disputes', 'payments', 'platform_rules', 'audit_log', 'settings', 'reports'] as $view) {
         foreach ([null, 'owner', 'player'] as $role) {
             request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
@@ -360,35 +361,45 @@ PHP);
     }
 
     $cancel = ['role' => 'owner', 'method' => 'POST', 'post' => [
-        'action' => 'cancel_reservation', 'reservation_id' => '14', 'reason' => 'Synthetic cancellation',
+        'action' => 'cancel_reservation', 'reservation_id' => '14', 'reason' => 'Synthetic cancellation', 'cancellation_category' => 'other',
         'csrf_token' => 'fixture-token',
     ]];
     $future = '2099-01-01 00:00:00';
     $past = '2000-01-01 00:00:00';
     foreach ([
-        ['Held', $future, $future, 200], ['Held', $past, $future, 409], ['Held', null, $future, 409],
-        ['Confirmed', null, $future, 200], ['Confirmed', null, $past, 409],
-        ...array_map(static fn ($status) => [$status, null, $future, 409],
-            ['Pending', 'Approved', 'Checked In', 'Completed', 'No-Show', 'Expired', 'Cancelled', 'Rejected', 'Disputed', 'Unknown']),
-    ] as [$status, $expires, $start, $expected]) {
-        $result = request('owner/actions.php', $cancel + compact('status', 'expires', 'start'), $expected);
+        ['Held', $future, $future, $future, 200], ['Held', $past, $future, $future, 409], ['Held', null, $future, $future, 409],
+        ['Confirmed', null, $future, $future, 200], ['Confirmed', null, $past, $future, 200], ['Confirmed', null, $past, $past, 409],
+        ['Checked In', null, $past, $future, 200], ['Checked In', null, $future, $future, 409], ['Checked In', null, $past, $past, 409],
+        ...array_map(static fn ($status) => [$status, null, $future, $future, 409],
+            ['Pending', 'Approved', 'Completed', 'No-Show', 'Expired', 'Cancelled', 'Rejected', 'Disputed', 'Unknown']),
+    ] as [$status, $expires, $start, $end, $expected]) {
+        $result = request('owner/actions.php', $cancel + compact('status', 'expires', 'start', 'end'), $expected);
         if ($expected === 200) {
             verify(count($result['writes']) === 2 && $result['transaction'] === 'committed', 'Cancellation and audit must commit together.');
             [[$update, $values], [$audit, $auditValues]] = $result['writes'];
-            verify(str_contains($update, "cancelled_by = 'owner'") && str_contains($update, 'cancelled_at = UTC_TIMESTAMP()')
+            $refund = $status !== 'Held';
+            $recordedAt = '2026-12-13 00:00:00';
+            verify(str_contains($update, "cancelled_by = 'owner'") && str_contains($update, 'cancelled_at = ?')
                 && str_contains($update, 'hold_expires_at > UTC_TIMESTAMP()') && str_contains($update, '? > UTC_TIMESTAMP()')
-                && $values === ['Synthetic cancellation', (int) ($status === 'Confirmed'), 14, $status, $start],
+                && $values === ['Synthetic cancellation', $recordedAt, (int) $refund, (int) $refund, $recordedAt, 14, $status, $start, $end],
                 'Cancellation must retain reason, actor, time, strict cutoff, and refund requirement.');
             verify(str_contains($audit, 'INSERT INTO audit_logs')
                 && array_slice($auditValues, 0, 4) === [1, 'cancel_reservation', 'reservation', 14]
-                && json_decode($auditValues[4], true)['refund_required'] === ($status === 'Confirmed'), 'Cancellation must audit the actor and refund requirement.');
+                && json_decode($auditValues[4], true)['refund_required'] === $refund, 'Cancellation must audit the actor and refund requirement.');
         } else {
             verify($result['writes'] === [], 'An ineligible cancellation must never persist a write.');
         }
     }
+    $invalidCategory = $cancel;
+    $invalidCategory['post']['cancellation_category'] = 'full-refund';
+    $invalid = request('owner/actions.php', $invalidCategory + ['status' => 'Confirmed'], 400);
+    verify($invalid['writes'] === [], 'Invalid cancellation categories cannot create refund obligations.');
     $reasonless = $cancel;
     unset($reasonless['post']['reason']);
     request('owner/actions.php', $reasonless + ['status' => 'Confirmed'], 400);
+    $missingCategory = $cancel;
+    unset($missingCategory['post']['cancellation_category']);
+    request('owner/actions.php', $missingCategory + ['status' => 'Confirmed'], 400);
     $foreign = $cancel;
     $foreign['post']['reservation_id'] = '24';
     $result = request('owner/actions.php', $foreign + ['status' => 'Confirmed'], 404);
@@ -416,6 +427,17 @@ PHP);
             'post' => ['action' => $action, 'csrf_token' => 'fixture-token'] + $fields], 404);
         verify($result['writes'] === [], "Cross-Owner $action must leave no writes.");
     }
+    $noShow = ['role' => 'owner', 'method' => 'POST', 'status' => 'Confirmed', 'no_show_player' => 2, 'post' => [
+        'action' => 'mark_no_show', 'reservation_id' => '14', 'csrf_token' => 'fixture-token',
+    ]];
+    $ended = ['start' => '2026-12-09 07:14:59', 'end' => '2026-12-09 08:14:59'];
+    $manualNoShow = request('owner/actions.php', $noShow + $ended, 200);
+    verify(count($manualNoShow['writes']) === 3 && str_contains($manualNoShow['writes'][0][0], "reservation_status = 'No-Show'")
+        && $manualNoShow['writes'][0][1][1] === 1, 'The assigned Owner records No-Show with their account as actor.');
+    foreach ([$noShow, $noShow + $ended + ['check_in' => $ended['start']]] as $ineligible) {
+        $result = request('owner/actions.php', $ineligible, 409);
+        verify($result['writes'] === [], 'Mark No-Show requires an ended booking without a valid check-in.');
+    }
     $rollback = request('owner/actions.php', $cancel + ['status' => 'Confirmed', 'audit_fails' => true], 500);
     verify($rollback['writes'] === [] && $rollback['transaction'] === 'rolled back', 'Failed audit must roll back cancellation.');
     $cutoff = request('owner/actions.php', $cancel + ['status' => 'Confirmed', 'cutoff_reached' => true], 409);
@@ -432,8 +454,10 @@ PHP);
         }
     }
     require_once $root . '/app/owner/owner_data.php';
-    verify(!ownerCanCancelReservation('Held', $future, $future, $future), 'Held expires at the exact expiry time.');
-    verify(!ownerCanCancelReservation('Confirmed', null, $future, $future), 'Confirmed is locked at the exact start time.');
+    verify(!ownerCanCancelReservation('Held', $future, $past, $future, $future), 'Held expires at the exact expiry time.');
+    verify(!ownerCanCancelReservation('Confirmed', null, $past, $future, $future), 'Confirmed is locked at the exact end time.');
+    verify(ownerCanCancelReservation('Checked In', null, $past, $future, $past), 'Checked In cancellation is available at the exact start.');
+    verify(!ownerCanCancelReservation('Checked In', null, $past, $future, $future), 'Checked In cancellation is unavailable at the exact end.');
     $ddl = file_get_contents($root . '/database/migrations/20261202_owner_reservation_cancellation.sql');
     verify(str_contains($ddl, 'BEFORE DELETE ON reservations') && str_contains($ddl, "SIGNAL SQLSTATE '45000'"), 'Schema must reject row deletion.');
     echo "$checks request cases passed, plus exact time-boundary, audit, and deletion checks.\n";

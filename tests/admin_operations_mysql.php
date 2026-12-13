@@ -61,6 +61,30 @@ $bookings = array_column(adminRows($db, "SELECT reservation_id, booking_referenc
 
 $db->begin_transaction();
 try {
+    $db->savepoint('misconduct_dispute');
+    $misconduct = (int) $bookings['PR-DEMO-3'];
+    $db->execute_query('UPDATE court_schedules s JOIN reservations r ON r.schedule_id=s.schedule_id
+        SET s.start_time=UTC_TIMESTAMP()-INTERVAL 2 HOUR,s.end_time=UTC_TIMESTAMP()-INTERVAL 1 HOUR WHERE r.reservation_id=?', [$misconduct]);
+    $db->execute_query("UPDATE reservations SET reservation_status='Cancelled',cancelled_by='owner',
+        cancelled_at=UTC_TIMESTAMP()-INTERVAL 90 MINUTE,cancellation_reason='Synthetic rule violation',refund_required=0 WHERE reservation_id=?", [$misconduct]);
+    $db->execute_query("INSERT INTO audit_logs (actor_id,action_name,target_type,target_id,details)
+        VALUES (?,'cancel_reservation','reservation',?,JSON_OBJECT('category','misconduct','misconduct_rule','Keep food off the court','refund_withheld',true))", [$owner,$misconduct]);
+    $db->execute_query("INSERT INTO refunds (payment_id,refund_amount,refund_method,refund_reason,refund_status,processed_at)
+        SELECT payment_id,7.50,'GCash','Synthetic completed partial refund','Completed',UTC_TIMESTAMP()
+        FROM payments WHERE reservation_id=?", [$misconduct]);
+    $evidence = null;
+    blocked(404, fn () => playerOpenDispute($db, $player2, $misconduct, 'Another Player’s reservation', $evidence));
+    playerOpenDispute($db, $player1, $misconduct, 'The disclosed rule did not apply.', $evidence);
+    $misconductDispute = (int) adminRows($db, 'SELECT dispute_id FROM disputes WHERE reservation_id=?', [$misconduct])[0]['dispute_id'];
+    $context = adminDisputes($db, $misconductDispute);
+    verify(json_decode($context['cancellation_details'], true)['category'] === 'misconduct' && !$context['refund_required'],
+        'Admin can review the recorded misconduct denial and cited rule.');
+    action($db, $admin, 'decide_dispute', ['id' => $misconductDispute, 'decision' => 'require_refund', 'reason' => 'The evidence did not establish the cited violation.']);
+    $updated = playerReservations($db, $player1, playerSchemaCapabilities($db), id: $misconduct)[0];
+    verify($updated['reservation_status'] === 'Cancelled' && (float) $updated['refund_due_amount'] === 12.50,
+        'Admin correction opens only the remaining verified refund and preserves the cancellation.');
+    blocked(409, fn () => action($db, $admin, 'decide_dispute', ['id' => $misconductDispute, 'decision' => 'require_refund', 'reason' => 'Duplicate decision']));
+    $db->query('ROLLBACK TO SAVEPOINT misconduct_dispute');
     foreach (['PR-DEMO-1'=>3,'PR-DEMO-2'=>4,'PR-DEMO-3'=>5] as $reference=>$days) {
         $db->execute_query('UPDATE court_schedules s JOIN reservations r ON r.schedule_id=s.schedule_id
             SET s.start_time=TIMESTAMPADD(DAY,?,UTC_TIMESTAMP()),

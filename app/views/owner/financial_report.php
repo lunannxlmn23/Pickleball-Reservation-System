@@ -103,7 +103,7 @@ $quickPills = $isRefundReport
             </div>
             <div>
                 <p class="pr-metric-value pr-metric-value--money"><?= ownerEscape(ownerAmount((string) $reportTotals['net'])) ?></p>
-                <p class="pr-metric-sub">Verified payments minus refunds</p>
+                <p class="pr-metric-sub">Verified payments minus recorded refunds. <?= ownerEscape(ownerAmount((string) $reportTotals['outstanding'])) ?> still due.</p>
             </div>
         </article>
     </section>
@@ -398,6 +398,9 @@ $quickPills = $isRefundReport
 
                         <div class="pr-modal-box">
                             <span class="pr-modal-box-title">Notes &amp; Reference</span>
+                            <?php if (isset(RESERVATION_CANCELLATION_CATEGORIES[$record['cancellation_category'] ?? ''])): ?>
+                                <div class="pr-kv"><span>Cancellation Category</span><strong><?= ownerEscape(RESERVATION_CANCELLATION_CATEGORIES[$record['cancellation_category']]) ?></strong></div>
+                            <?php endif; ?>
                             <div class="pr-kv"><span>Reason</span><strong><?= ownerEscape($record['reason'] ?: 'No reason recorded.') ?></strong></div>
                             <?php if ($record['refund_reference']): ?>
                                 <div class="pr-kv"><span>Completion Ref</span><strong class="pr-mono"><?= ownerEscape($record['refund_reference']) ?></strong></div>
@@ -442,7 +445,10 @@ $quickPills = $isRefundReport
                                 <div class="pr-kv"><span>Amount</span><strong class="pr-mono"><?= ownerEscape(ownerAmount($record['amount'])) ?></strong></div>
                                 <div class="pr-kv"><span>Status</span><span class="pr-badge <?= ownerBadgeClass((string) $record['payment_status']) ?> pr-badge--dot"><?= ownerEscape($record['payment_status']) ?></span></div>
                                 <div class="pr-kv"><span>Verified</span><strong class="pr-mono"><?= $record['verified_at'] ? ownerEscape(ownerManilaTime($record['verified_at'])) : 'Not verified' ?></strong></div>
-                                <div class="pr-kv"><span>Refund</span><strong class="pr-mono"><?= $record['refund_amount'] !== null ? ownerEscape(ownerAmount($record['refund_amount'])) : 'None' ?></strong></div>
+                                <div class="pr-kv"><span><?= $record['refund_required'] ? 'Refund Due' : 'Refund' ?></span><strong class="pr-mono"><?= $record['refund_amount'] !== null ? ownerEscape(ownerAmount($record['refund_amount'])) : 'None' ?></strong></div>
+                                <?php if (isset(RESERVATION_CANCELLATION_CATEGORIES[$record['cancellation_category'] ?? ''])): ?>
+                                    <div class="pr-kv"><span>Cancellation Category</span><strong><?= ownerEscape(RESERVATION_CANCELLATION_CATEGORIES[$record['cancellation_category']]) ?></strong></div>
+                                <?php endif; ?>
                             </div>
                         </div>
                         <?php if ($record['receipt_path']): ?>

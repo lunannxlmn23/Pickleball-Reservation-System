@@ -296,7 +296,7 @@ function ownerCourtForm(
                         <select class="pr-select" name="disable_mode" data-disable-mode>
                             <option value="">Ask me if future bookings exist</option>
                             <option value="block">Keep existing bookings &amp; block new ones</option>
-                            <option value="cancel">Cancel eligible bookings &amp; flag full refunds</option>
+                            <option value="cancel">Cancel eligible bookings &amp; record refunds due</option>
                         </select>
                     </label>
                     <label class="pr-field" data-disable-reason-wrap hidden>

@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../app/player/player_data.php';
+require_once __DIR__ . '/../app/player/disputes.php';
 require_once __DIR__ . '/../app/owner/owner_data.php';
 require_once __DIR__ . '/../app/shared/private_storage.php';
 
@@ -27,6 +28,8 @@ check(reservationRefundCutoff($bookingStart) === '2026-12-09 08:15:00', '4:00 PM
 check(reservationRefundEligible('Confirmed', null, true, $bookingStart, '2026-12-09 08:14:59'), 'Refund is allowed before cutoff.');
 check(!reservationRefundEligible('Confirmed', null, true, $bookingStart, '2026-12-09 08:15:00'), 'Refund is blocked at the exact cutoff.');
 check(!reservationRefundEligible('Confirmed', $bookingStart, true, $bookingStart, '2026-12-09 08:10:00'), 'Checked-in players cannot request a no-show refund.');
+check(playerDisputeEligible('No-Show', false, '2026-12-09 09:00:00', 48, '2026-12-13 09:00:00', '2026-12-12 09:00:00'),
+    'A delayed Owner decision preserves the full No-Show dispute window.');
 check(!reservationRefundEligible('Confirmed', null, false, $bookingStart, '2026-12-09 08:10:00'), 'Unpaid reservations have no refundable deposit.');
 
 foreach (['65', '65.0', '65.000', '-1.00', '100000000.00'] as $invalid) {
