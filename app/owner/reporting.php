@@ -31,9 +31,10 @@ function ownerFinancialReport(mysqli $db, int $owner, int $facility, bool $refun
         COUNT(CASE WHEN $due AND $overdue THEN 1 END) AS overdue,
         COUNT(CASE WHEN $isCompleted THEN 1 END) AS completed,
         COUNT(CASE WHEN $received THEN 1 END) AS verified,
-        COALESCE(SUM(CASE WHEN $received AND p.verified_at>=? AND p.verified_at<? THEN p.amount END),0) AS month,
-        COALESCE(SUM(CASE WHEN $received THEN p.amount END),0)-COALESCE(SUM($paidRefund),0) AS net
-        $from", [ownerUtc($month),ownerUtc($month->modify('+1 month')),...$values])[0];
+        COALESCE(SUM(CASE WHEN $received AND p.verified_at>=? AND p.verified_at<? THEN p.amount ELSE 0 END
+            + CASE WHEN p.balance_verified_at>=? AND p.balance_verified_at<? THEN p.balance_paid_amount ELSE 0 END),0) AS month,
+        COALESCE(SUM(CASE WHEN $received THEN " . RESERVATION_PAYMENT_TOTAL . " END),0)-COALESCE(SUM($paidRefund),0) AS net
+        $from", [ownerUtc($month),ownerUtc($month->modify('+1 month')),ownerUtc($month),ownerUtc($month->modify('+1 month')),...$values])[0];
     if ($filters['search'] !== '') {
         $from .= ' AND (LOCATE(?,u.fullname)>0 OR LOCATE(?,r.booking_reference)>0 OR LOCATE(?,c.court_name)>0)';
         array_push($values,$filters['search'],$filters['search'],$filters['search']);
@@ -53,8 +54,8 @@ function ownerFinancialReport(mysqli $db, int $owner, int $facility, bool $refun
         $from .= ' AND p.payment_status=?';
         $values[] = $status;
     }
-    $select = "r.reservation_id,r.booking_reference,u.fullname,c.court_name,p.payment_id,p.amount,p.payment_status,
-        p.receipt_path,p.verified_at,f.refund_id,COALESCE(r.cancellation_reason,f.refund_reason) AS reason,
+    $select = "r.reservation_id,r.booking_reference,u.fullname,c.court_name,p.payment_id," . RESERVATION_PAYMENT_TOTAL . " AS amount,p.payment_status,
+        p.receipt_path,p.verified_at,f.refund_id,f.refund_status,COALESCE(r.cancellation_reason,f.refund_reason) AS reason,
         JSON_UNQUOTE(JSON_EXTRACT(cancellation.details, '$.category')) AS cancellation_category,
         $due AS refund_required,r.refund_reference,$opened AS opened,$completed AS completed,$isCompleted AS is_completed,
         ($overdue) AS overdue,

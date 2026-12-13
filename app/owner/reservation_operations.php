@@ -65,7 +65,7 @@ function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reserv
             break;
     }
     ownerAudit($db, $ownerId, $action, 'reservation', $id, ['previous_status' => $status, 'status' => $newStatus]
-        + ($action === 'mark_completed' ? ['completed_early' => $now < $end] : []));
+        + ($action === 'mark_completed' ? ['completed_early' => $now < $end, 'check_out' => $attendance['check_out'] ?? $now] : []));
     return 'Reservation marked ' . $newStatus . '.';
 }
 
@@ -75,14 +75,38 @@ function ownerLockedRefund(mysqli $db, int $reservationId): array
     return ownerRows($db, 'SELECT r.player_id, r.booking_reference, r.refund_required, r.refund_done_at,
         UTC_TIMESTAMP() AS now_utc, (' . RESERVATION_OWNER_REFUND_BALANCE . ') AS owner_balance,
         (' . RESERVATION_VERIFIED_PAYMENT . ') AS verified_payment,
-        (' . RESERVATION_REFUND_DUE . ') AS is_due, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS due_amount
+        (' . RESERVATION_REFUND_DUE . ') AS is_due, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS due_amount,
+        p.payment_id, f.refund_status, (' . RESERVATION_BALANCE_TO_VERIFY . ') AS balance_to_verify
         FROM reservations r LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         LEFT JOIN refunds f ON f.payment_id = p.payment_id WHERE r.reservation_id = ? FOR UPDATE', [$reservationId])[0];
+}
+
+function ownerVerifyFullPayment(mysqli $db, int $ownerId, int $reservationId, string $reference): string
+{
+    $payment = ownerLockedRefund($db, $reservationId);
+    if ($payment['balance_to_verify'] === null) {
+        throw new OwnerError('This reservation has no eligible balance to verify.', 409);
+    }
+    $amount = $payment['balance_to_verify'];
+    $db->execute_query('UPDATE payments SET balance_paid_amount = ?, balance_verified_at = ?,
+        balance_verified_by = ?, balance_payment_reference = ? WHERE payment_id = ? AND balance_verified_at IS NULL',
+        [$amount, $payment['now_utc'], $ownerId, $reference, (int) $payment['payment_id']]);
+    if ($db->affected_rows !== 1) {
+        throw new OwnerError('This balance has already been verified.', 409);
+    }
+    ownerAudit($db, $ownerId, 'verify_full_payment', 'reservation', $reservationId,
+        ['amount' => $amount, 'reference' => $reference, 'collected_on_site' => true]);
+    notifyUser($db, (int) $payment['player_id'],
+        'The facility recorded your on-site balance payment for reservation ' . $payment['booking_reference'] . '.');
+    return 'On-site payment recorded. The reservation is paid in full.';
 }
 
 function ownerRecordRefund(mysqli $db, int $ownerId, int $reservationId, string $reference): string
 {
     $refund = ownerLockedRefund($db, $reservationId);
+    if ($refund['refund_status'] === 'Processing') {
+        throw new OwnerError('A refund transfer is already processing for this reservation.', 409);
+    }
     if (!$refund['is_due']) {
         throw new OwnerError('This reservation has no outstanding refund to record.', 409);
     }

@@ -268,6 +268,9 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         cancellation.details AS cancellation_details, r.refund_required AS existing_refund_obligation,
         (' . RESERVATION_REFUND_DUE . ') AS refund_required, r.refund_done_at,
         (' . RESERVATION_VERIFIED_PAYMENT . ') AS verified_payment,
+        (' . RESERVATION_REFUND_PAID_AMOUNT . ') AS refund_paid_amount,
+        (' . RESERVATION_REFUND_PENDING . ') AS refund_pending,
+        (' . RESERVATION_BALANCE_TO_VERIFY . ') AS balance_to_verify,
         CASE WHEN r.refund_done_at IS NULL THEN (' . RESERVATION_OWNER_REFUND_BALANCE . ') ELSE 0 END AS refundable_balance,
         (r.reservation_status = \'Held\' AND ' . RESERVATION_HOLD_PROTECTED . ') AS protected_hold,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
@@ -346,7 +349,8 @@ function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, st
 function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $reservationId,
     ?string $reason, string $category = '', string $misconductRule = ''): array
 {
-    if (!in_array($action, ['cancel_reservation', 'check_in', 'mark_completed', 'mark_no_show', 'record_refund', 'confirm_reservation', 'reject_reservation'], true)) {
+    if (!in_array($action, ['cancel_reservation', 'check_in', 'mark_completed', 'mark_no_show', 'record_refund',
+        'verify_full_payment', 'confirm_reservation', 'reject_reservation'], true)) {
         throw new OwnerError('This Owner action is unavailable.', 400);
     }
     $target = ownerRows($db, "SELECT f.facility_id, c.court_id, s.schedule_id
@@ -394,6 +398,9 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     }
     if ($action === 'record_refund') {
         return ['facility' => $facilityId, 'message' => ownerRecordRefund($db, $ownerId, $reservationId, (string) $reason)];
+    }
+    if ($action === 'verify_full_payment') {
+        return ['facility' => $facilityId, 'message' => ownerVerifyFullPayment($db, $ownerId, $reservationId, (string) $reason)];
     }
     if (!in_array($reservation['reservation_status'], ['Pending', 'Held'], true)) {
         throw new OwnerError('This reservation has already been reviewed. Reload and try again.', 409);
@@ -587,8 +594,9 @@ function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId): array
             (r.reservation_status = 'Checked In' AND t.check_in >= s.start_time AND t.check_in < s.end_time)
             OR (r.reservation_status = 'Confirmed' AND (t.check_in IS NULL OR t.check_in < s.start_time OR t.check_in >= s.end_time)))
             THEN 1 END) AS results_due,
-        COALESCE(SUM(CASE WHEN p.payment_status = 'Paid' AND p.verified_at >= ? AND p.verified_at < ?
-            THEN p.amount ELSE 0 END), 0) AS recorded
+        COALESCE(SUM(CASE WHEN " . RESERVATION_PAYMENT_RECEIVED . " AND p.verified_at >= ? AND p.verified_at < ?
+            THEN p.amount ELSE 0 END + CASE WHEN p.balance_verified_at >= ? AND p.balance_verified_at < ?
+            THEN p.balance_paid_amount ELSE 0 END), 0) AS recorded
         FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
         JOIN reservations r ON r.schedule_id = s.schedule_id
@@ -597,7 +605,8 @@ function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId): array
         $demoJoin
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'",
         [ownerUtc($today), ownerUtc($today->modify('+1 day')),
-            ownerUtc($month), ownerUtc($month->modify('+1 month')), $ownerId, $facilityId])[0];
+            ownerUtc($month), ownerUtc($month->modify('+1 month')), ownerUtc($month), ownerUtc($month->modify('+1 month')),
+            $ownerId, $facilityId])[0];
 }
 
 function ownerPortfolioMetrics(mysqli $db, int $ownerId): array

@@ -320,6 +320,12 @@ PHP);
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 11]], 200);
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 21]], 404);
     }
+    $checkoutView = request('owner/dashboard.php', ['role' => 'owner', 'owner_checkout_view' => true,
+        'query' => ['view' => 'reservations', 'facility' => 11]], 200)['body'];
+    verify(str_contains($checkoutView, 'Deposit Verified') && str_contains($checkoutView, '>Record On-Site Payment</button>')
+        && str_contains($checkoutView, 'name="collected_on_site" value="1" required')
+        && str_contains($checkoutView, '>Check Out</span>') && !str_contains($checkoutView, 'Mark as Completed'),
+        'The Owner can verify the balance and sees one checkout action without a separate completion button.');
     request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'schedules', 'facility' => 11, 'court' => 22]], 404);
     request('owner/payment_receipt.php', ['role' => 'owner', 'query' => ['id' => 25]], 404);
     request('owner/dashboard.php', ['role' => 'owner', 'db_role' => 'player'], 403);
@@ -414,6 +420,7 @@ PHP);
     foreach ([
         'check_in' => ['reservation_id' => '24'],
         'mark_completed' => ['reservation_id' => '24'],
+        'verify_full_payment' => ['reservation_id' => '24', 'payment_reference' => 'Synthetic settlement', 'collected_on_site' => '1'],
         'mark_no_show' => ['reservation_id' => '24'],
         'record_refund' => ['reservation_id' => '24', 'refund_reference' => 'Synthetic reference'],
         'create_court' => ['facility_id' => '21', 'court_name' => 'Synthetic', 'hourly_rate' => '1.00'],
@@ -438,6 +445,20 @@ PHP);
         $result = request('owner/actions.php', $ineligible, 409);
         verify($result['writes'] === [], 'Mark No-Show requires an ended booking without a valid check-in.');
     }
+    $settlement = ['role' => 'owner', 'method' => 'POST', 'status' => 'Confirmed', 'post' => [
+        'action' => 'verify_full_payment', 'reservation_id' => '14', 'csrf_token' => 'fixture-token',
+        'payment_reference' => 'Synthetic settlement',
+    ]];
+    $result = request('owner/actions.php', $settlement + ['balance_to_verify' => '8.00'], 400);
+    verify($result['writes'] === [], 'The balance cannot be recorded without confirming on-site collection.');
+    $settlement['post']['collected_on_site'] = '1';
+    $result = request('owner/actions.php', $settlement + ['balance_to_verify' => '8.00'], 200);
+    verify(count($result['writes']) === 3 && str_starts_with($result['writes'][0][0], 'UPDATE payments SET balance_paid_amount')
+        && $result['writes'][0][1][0] === '8.00' && json_decode($result['writes'][1][1][4], true)['collected_on_site'] === true,
+        'The Owner records the server-calculated payment balance with an on-site audit entry and notification.');
+    $settlement['post']['payment_reference'] = '';
+    $result = request('owner/actions.php', $settlement + ['balance_to_verify' => '8.00'], 400);
+    verify($result['writes'] === [], 'A blank settlement reference cannot update a payment.');
     $rollback = request('owner/actions.php', $cancel + ['status' => 'Confirmed', 'audit_fails' => true], 500);
     verify($rollback['writes'] === [] && $rollback['transaction'] === 'rolled back', 'Failed audit must roll back cancellation.');
     $cutoff = request('owner/actions.php', $cancel + ['status' => 'Confirmed', 'cutoff_reached' => true], 409);

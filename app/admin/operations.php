@@ -42,26 +42,27 @@ function adminOverview(mysqli $db): array
 
 function adminPaymentsOverview(mysqli $db, ?int $facility): array
 {
-    $from = 'FROM facilities f JOIN courts c ON c.facility_id = f.facility_id
+    $from = 'FROM facilities facility JOIN courts c ON c.facility_id = facility.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id JOIN reservations r ON r.schedule_id = s.schedule_id
-        LEFT JOIN payments p ON p.reservation_id = r.reservation_id WHERE 1=1';
+        LEFT JOIN payments p ON p.reservation_id = r.reservation_id
+        LEFT JOIN refunds f ON f.payment_id = p.payment_id WHERE 1=1';
     $args = [];
     if ($facility !== null) {
-        $from .= ' AND f.facility_id = ?';
+        $from .= ' AND facility.facility_id = ?';
         $args[] = $facility;
     }
     $summary = adminRows($db, "SELECT COUNT(CASE WHEN p.payment_status = 'Paid' THEN 1 END) AS verified,
-        COALESCE(SUM(CASE WHEN p.payment_status = 'Paid' THEN p.amount END),0) AS amount,
+        COALESCE(SUM(CASE WHEN p.payment_status = 'Paid' THEN " . RESERVATION_PAYMENT_TOTAL . " END),0) AS amount,
         COUNT(CASE WHEN p.payment_status = 'Pending Verification' THEN 1 END) AS pending $from", $args)[0];
     $date = 'COALESCE(r.refund_required_at,r.cancelled_at,r.updated_at,r.created_at)';
     $age = "GREATEST(0,TIMESTAMPDIFF(DAY,$date,UTC_TIMESTAMP()))";
     $overdue = "$age >= COALESCE(r.overdue_refund_days_snapshot,7)";
-    $due = $from . " AND r.refund_required = 1 AND r.refund_done_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM refunds rf WHERE rf.payment_id = p.payment_id AND rf.refund_status = 'Completed')";
+    $due = $from . ' AND ' . RESERVATION_REFUND_DUE;
+    $dueAmount = RESERVATION_REFUND_DUE_AMOUNT;
     try {
-        $summary['overdue'] = adminRows($db, "SELECT f.facility_name, COUNT(*) AS total $due AND $overdue
-            GROUP BY f.facility_id, f.facility_name ORDER BY total DESC", $args);
-        $refunds = adminPage($db, $due, "f.facility_name, p.amount, $age AS age_days, ($overdue) AS overdue",
+        $summary['overdue'] = adminRows($db, "SELECT facility.facility_name, COUNT(*) AS total $due AND $overdue
+            GROUP BY facility.facility_id, facility.facility_name ORDER BY total DESC", $args);
+        $refunds = adminPage($db, $due, "facility.facility_name, ($dueAmount) AS amount, $age AS age_days, ($overdue) AS overdue",
             "$date, r.reservation_id", $args, 'page');
     } catch (mysqli_sql_exception $error) {
         if (!databaseSchemaError($error)) {
@@ -149,7 +150,7 @@ function adminDisputes(mysqli $db, ?int $id = null, bool $latest = false): array
             s.start_time, s.end_time, t.check_in, t.check_out,
             COALESCE(actor.fullname, cancellation_actor.fullname) AS result_actor,
             COALESCE(r.no_show_confirmed_at,r.completed_at,r.cancelled_at) AS result_time,
-            pay.payment_status, pay.amount, pay.receipt_path IS NOT NULL AS has_receipt
+            pay.payment_status, (pay.amount + pay.balance_paid_amount) AS amount, pay.receipt_path IS NOT NULL AS has_receipt
             $from", [$id])[0] ?? throw new AdminError('Dispute not found.', 404);
     }
     $select = 'd.dispute_id, d.created_at, d.decision, p.fullname, f.facility_name';

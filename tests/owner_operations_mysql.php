@@ -356,6 +356,8 @@ try {
                 'A completed partial refund is deducted from the actual verified payment in Refunds Due.');
             expect((float) $playerBooking['refund_due_amount'] === 1.25 && (float) $ownerBooking['refund_due_amount'] === 1.25
                 && str_contains($alerts[0]['message'], 'PHP 1.25'), 'Both histories and the Player notification show the same balance.');
+            expect(reservationPaymentLabel($playerBooking) === 'Partially Refunded' && reservationPaymentLabel($ownerBooking) === 'Partially Refunded',
+                'Both histories show the completed partial refund while exposing the amount still due.');
             [$earnings] = ownerFinancialReport($db, $owner, $facility, false, array_replace($policyFilters,['status'=>'']));
             expect((float) $earnings['outstanding'] === 1.25 && (float) $earnings['net'] === 3.25,
                 'Earnings distinguish the outstanding refund from the partial refund already recorded.');
@@ -409,7 +411,58 @@ try {
     expect(reservationStatus($db, $testDeposit) === 'Confirmed' && auditCount($db, $owner, 'confirm_reservation', $testDeposit) === 1,
         'Stored test deposit evidence can be confirmed by the assigned Owner.');
     expect(!ownerRows($db, 'SELECT payment_id FROM payments WHERE reservation_id = ?', [$testDeposit]), 'Test deposit stays out of real payment records.');
+    denied(409, fn () => ownerReservationChange($db, $owner, 'verify_full_payment', $testDeposit, 'Test evidence'));
     $db->query('ROLLBACK TO SAVEPOINT lifecycle_fixtures');
+
+    $db->savepoint('verified_balance');
+    foreach (['-17 minutes', '+26 hours'] as $offset) {
+        [, $settled] = fixtureBooking($db, $court, $player, $now->modify($offset), 'Pending');
+        $db->execute_query("INSERT INTO payments (reservation_id, payment_method, amount, payment_status, receipt_path, submitted_at)
+            VALUES (?, 'GCash', 2, 'Pending Verification', 'synthetic-original-receipt', UTC_TIMESTAMP())", [$settled]);
+        $paymentId = (int) $db->insert_id;
+        denied(409, fn () => ownerReservationChange($db, $owner, 'verify_full_payment', $settled, 'Premature payment'));
+        ownerReservationChange($db, $owner, 'confirm_reservation', $settled, null);
+        $scoped = fn () => ownerReservations($db, $owner, $facility, 1, reservationId: $settled)['rows'][0];
+        $playerHistory = fn () => playerReservations($db, $player, $schema, id: $settled)[0];
+        expect(reservationPaymentLabel($scoped()) === 'Deposit Verified' && reservationPaymentLabel($playerHistory()) === 'Deposit Verified',
+            'Confirming the deposit does not settle the full amount.');
+        expect((float) $playerHistory()['on_site_balance'] === 8.0, 'The Player sees the remaining amount payable at the facility.');
+        denied(404, fn () => ownerReservationChange($db, $owners['b'], 'verify_full_payment', $settled, 'Other facility'));
+        ownerReservationChange($db, $owner, 'verify_full_payment', $settled, 'Synthetic balance receipt');
+        denied(409, fn () => ownerReservationChange($db, $owner, 'verify_full_payment', $settled, 'Duplicate submission'));
+        $payment = ownerRows($db, 'SELECT amount, receipt_path, balance_paid_amount, balance_verified_by FROM payments WHERE payment_id=?', [$paymentId])[0];
+        expect((float) $payment['amount'] === 2.0 && $payment['receipt_path'] === 'synthetic-original-receipt'
+            && (float) $payment['balance_paid_amount'] === 8.0 && (int) $payment['balance_verified_by'] === $owner,
+            'Settlement records the remaining balance without changing the original deposit evidence.');
+        expect(reservationPaymentLabel($scoped()) === 'Paid in Full' && reservationPaymentLabel($playerHistory()) === 'Paid in Full'
+            && $playerHistory()['on_site_balance'] === null && auditCount($db, $owner, 'verify_full_payment', $settled) === 1,
+            'Both histories show one audited settlement and no outstanding on-site balance.');
+        if ($offset === '-17 minutes') {
+            ownerReservationChange($db, $owner, 'check_in', $settled, null);
+            ownerReservationChange($db, $owner, 'mark_completed', $settled, null);
+            denied(409, fn () => ownerReservationChange($db, $owner, 'mark_completed', $settled, null));
+            $booking = $scoped();
+            expect($booking['reservation_status'] === 'Completed' && $booking['check_out'] !== null && reservationPaymentLabel($booking) === 'Paid in Full',
+                'One checkout records departure and completes the paid reservation.');
+            continue;
+        }
+        ownerReservationChange($db, $owner, 'cancel_reservation', $settled, 'Synthetic paid booking closure', 'facility');
+        expect((float) $scoped()['refund_due_amount'] === 10.0 && reservationPaymentLabel($playerHistory()) === 'Refund Pending',
+            'An eligible fully paid cancellation owes both the deposit and the verified balance.');
+        $db->execute_query("INSERT INTO refunds (payment_id,refund_amount,refund_method,refund_reason,refund_status)
+            VALUES (?,2,'GCash','Synthetic failed transfer','Failed')", [$paymentId]);
+        expect(reservationPaymentLabel($scoped()) === 'Refund Pending' && $playerHistory()['refund_paid_amount'] === null,
+            'Failed refund evidence does not reduce the amount due.');
+        $db->execute_query("UPDATE refunds SET refund_status='Processing' WHERE payment_id=?", [$paymentId]);
+        denied(409, fn () => ownerReservationChange($db, $owner, 'record_refund', $settled, 'Overlapping refund transfer'));
+        $db->execute_query("UPDATE refunds SET refund_status='Failed' WHERE payment_id=?", [$paymentId]);
+        ownerReservationChange($db, $owner, 'record_refund', $settled, 'Synthetic full refund transfer');
+        denied(409, fn () => ownerReservationChange($db, $owner, 'record_refund', $settled, 'Synthetic full refund transfer'));
+        expect($scoped()['reservation_status'] === 'Cancelled' && reservationPaymentLabel($scoped()) === 'Refunded'
+            && reservationPaymentLabel($playerHistory()) === 'Refunded' && (float) $playerHistory()['refund_paid_amount'] === 10.0,
+            'Both histories show a full refund while the booking remains cancelled.');
+    }
+    $db->query('ROLLBACK TO SAVEPOINT verified_balance');
     [, $pending] = fixtureBooking($db, $court, $player, $now->modify('+3 hours'), 'Pending');
     $db->execute_query("INSERT INTO payments (reservation_id, payment_method, amount, payment_status, receipt_path, submitted_at)
         VALUES (?, 'GCash', 2, 'Pending Verification', 'synthetic-receipt', UTC_TIMESTAMP())", [$pending]);

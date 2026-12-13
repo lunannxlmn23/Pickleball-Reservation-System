@@ -247,8 +247,10 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
     $rejection = playerHasColumn($schema, 'reservations', 'rejection_reason') ? 'r.rejection_reason' : 'NULL';
     $hasRefunds = playerRefundRequestsAvailable($schema);
     $refundFields = $hasRefunds ? 'r.cancelled_by, r.refund_done_at, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS refund_due_amount,
-        (' . RESERVATION_REFUND_PAID_AMOUNT . ') AS refund_paid_amount'
-        : 'NULL AS cancelled_by, NULL AS refund_done_at, NULL AS refund_due_amount, NULL AS refund_paid_amount';
+        (' . RESERVATION_REFUND_PAID_AMOUNT . ') AS refund_paid_amount, (' . RESERVATION_REFUND_PENDING . ') AS refund_pending,
+        (' . RESERVATION_BALANCE_TO_VERIFY . ') AS on_site_balance'
+        : 'NULL AS cancelled_by, NULL AS refund_done_at, NULL AS refund_due_amount, NULL AS refund_paid_amount, 0 AS refund_pending,
+            NULL AS on_site_balance';
     $refundJoin = $hasRefunds ? 'LEFT JOIN refunds f ON f.payment_id=p.payment_id' : '';
     $cancellationAudit = $hasRefunds ? RESERVATION_CANCELLATION_AUDIT : '';
     $cancellationDetails = $hasRefunds ? 'cancellation.details' : 'NULL';
@@ -264,7 +266,8 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
             $rejection AS rejection_reason, r.cancellation_reason, $refundFields, $cancellationDetails AS cancellation_details,
             facility.facility_name, facility.facility_id, facility.address, facility.facility_type, facility.description,
             c.court_name, $photoColumn AS photo_path, s.start_time, s.end_time,
-            p.payment_status, p.amount AS recorded_payment, p.receipt_path IS NOT NULL AS has_receipt, t.check_in, t.check_out, $demoFields
+            p.payment_status, p.amount AS recorded_payment, (" . RESERVATION_VERIFIED_PAYMENT . ") AS verified_payment,
+            p.receipt_path IS NOT NULL AS has_receipt, t.check_in, t.check_out, $demoFields
         FROM reservations r
         JOIN court_schedules s ON s.schedule_id = r.schedule_id
         JOIN courts c ON c.court_id = s.court_id
