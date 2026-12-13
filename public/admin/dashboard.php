@@ -258,6 +258,7 @@ if ($facilityDetail !== null) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= h($pageTitle) ?> | PickleReserve</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg">
     <link rel="stylesheet" href="../assets/css/dashboard.css">
     <?php if ($account !== null): ?>
         <link rel="stylesheet" href="../assets/css/dashboard-workspace.css?v=2">

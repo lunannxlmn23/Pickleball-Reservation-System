@@ -58,6 +58,7 @@ $applicationLabel = $role === 'player'
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Become an Owner | PickleReserve</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg">
     <link rel="stylesheet" href="../assets/css/dashboard.css">
     <style>
         .status-hero {

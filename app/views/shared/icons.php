@@ -8,19 +8,20 @@
 if (!function_exists('pr_brand_mark')) {
     function pr_brand_mark(string $variant = 'dark'): string
     {
-        $bg = $variant === 'light' ? '#0B3022' : 'rgba(255, 255, 255, 0.12)';
+        $isLightSurface = $variant === 'light';
+        $tileFill = $isLightSurface ? '#143D2B' : '#174934';
+        $tileStroke = $isLightSurface ? '#1E6044' : 'rgba(255, 255, 255, 0.22)';
         $paddle = '#FFFFFF';
-        $ball = '#B8E986';
+        $ball = '#C7E84B';
 
         return '<span class="pr-brand-mark pr-brand-mark--' . htmlspecialchars($variant, ENT_QUOTES, 'UTF-8') . '" aria-hidden="true">'
-            . '<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">'
-            . '<rect width="32" height="32" rx="9" fill="' . $bg . '"/>'
-            . '<rect x="8.5" y="5.5" width="11.5" height="14.5" rx="5.75" fill="' . $paddle . '"/>'
-            . '<rect x="12.5" y="19" width="3.5" height="7.5" rx="1.75" fill="' . $paddle . '"/>'
-            . '<circle cx="22.75" cy="21.25" r="3.75" fill="' . $ball . '"/>'
-            . '<circle cx="21.7" cy="20.4" r="0.6" fill="#0B3022"/>'
-            . '<circle cx="23.8" cy="20.6" r="0.6" fill="#0B3022"/>'
-            . '<circle cx="22.6" cy="22.4" r="0.6" fill="#0B3022"/>'
+            . '<svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">'
+            . '<rect x="1" y="1" width="38" height="38" rx="10.5" fill="' . $tileFill . '"/>'
+            . '<rect x="1.75" y="1.75" width="36.5" height="36.5" rx="9.75" stroke="' . $tileStroke . '" stroke-width="1"/>'
+            . '<g transform="translate(7.5 7.5) scale(1.04)">'
+            . '<path fill="' . $paddle . '" d="M9.3 17.375q-1 0-1.937-.375t-1.688-1.125l-3.8-3.775q-.425-.425-.65-.987T1 9.975t.225-1.137t.65-.988L5.85 3.875q.425-.425.988-.65T7.974 3t1.138.225t.987.65l3.775 3.8q.75.75 1.125 1.688t.375 1.937q0 .9-.312 1.788T14.1 14.7l5.175 5.175q.3.3.3.713t-.3.712t-.7.3t-.7-.3L12.7 16.125q-.725.65-1.612.95t-1.788.3"/>'
+            . '<path fill="' . $ball . '" d="M19.5 9q-1.45 0-2.475-1.025T16 5.5t1.025-2.475T19.5 2t2.475 1.025T23 5.5t-1.025 2.475T19.5 9"/>'
+            . '</g>'
             . '</svg>'
             . '</span>';
     }
