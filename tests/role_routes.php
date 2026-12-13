@@ -287,6 +287,24 @@ PHP);
     $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');
     request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports', 'status' => 'invalid']], 400);
+    $adminAudit = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'audit_log']], 200)['body'];
+    verify(str_contains($adminAudit, 'Synthetic Admin') && str_contains($adminAudit, '15 min'),
+        'The Admin audit view renders its loaded audit records.');
+    $adminSettings = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'settings']], 200)['body'];
+    verify(str_contains($adminSettings, 'name="id" value="1"') && str_contains($adminSettings, 'value="Synthetic User"'),
+        'The Admin settings view uses the signed-in account for profile forms.');
+    $listingIndex = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'listings']], 200)['body'];
+    verify(str_contains($listingIndex, 'Synthetic Admin Facility') && str_contains($listingIndex, 'view=listings&amp;facility=11'),
+        'The Admin listing index links to the facility detail.');
+    $listingDetail = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'listings', 'facility' => '11']], 200)['body'];
+    verify(str_contains($listingDetail, '<title>Synthetic Admin Facility | PickleReserve</title>')
+        && str_contains($listingDetail, 'name="facility_id" value="11"')
+        && str_contains($listingDetail, 'id="deact-assign-27"')
+        && str_contains($listingDetail, 'Government Authorization') && str_contains($listingDetail, 'Not set'),
+        'The Admin facility detail renders the selected facility, assignment, and undated permit.');
+    $missingListing = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'listings', 'facility' => '999']], 404)['body'];
+    verify(str_contains($missingListing, 'Facility not found.') && !str_contains($missingListing, 'id="moderate-facility-modal"'),
+        'A missing facility shows its error without rendering facility forms.');
     request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'reviews', 'facility' => 11]], 200);
     request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => 'reviews', 'facility' => 21]], 404);
     $newOwner = ['role' => 'owner', 'unassigned' => true, 'setup_application' => true];

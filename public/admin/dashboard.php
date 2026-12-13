@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../app/admin/operations.php';
 requireRouteRole('admin', __FILE__);
 require_once __DIR__ . '/../../app/views/shared/dashboard_layout.php';
+require_once __DIR__ . '/../../app/views/admin/operations.php';
 
 header('Cache-Control: no-store');
 
@@ -171,7 +172,9 @@ $today = adminToday();
 $account = null;
 $error = null;
 $search = '';
-$facility = null;
+$notifications = null;
+$latestReports = null;
+$facilityDetail = null;
 
 try {
     $adminId = adminSessionId();
@@ -203,10 +206,12 @@ try {
             $facilities = adminFacilities($db);
             if (isset($_GET['facility'])) {
                 $facilityId = adminId($_GET['facility']);
-                $facility = adminFacility($db, $facilityId);
+                $facilityDetail = [
+                    'facility' => adminFacility($db, $facilityId),
+                    'permissions' => adminPermissions($db, $facilityId),
+                    'assignments' => adminAssignments($db, $facilityId),
+                ];
                 $params['facility'] = $facilityId;
-                $permissions = adminPermissions($db, $facilityId);
-                $assignments = adminAssignments($db, $facilityId);
             }
             break;
         case 'platform_rules':
@@ -242,8 +247,8 @@ $adminMeta = [
     'reports' => ['Reviews & Reports', 'Check reported reviews and choose whether to hide or keep them.'],
 ];
 [$pageTitle, $pageSub] = $adminMeta[$view] ?? ['Admin Dashboard', 'Manage platform activity'];
-if ($view === 'listings' && !empty($facility)) {
-    $pageTitle = (string) $facility['facility_name'];
+if ($facilityDetail !== null) {
+    $pageTitle = (string) $facilityDetail['facility']['facility_name'];
     $pageSub = 'Manage status, permits, and owners for this facility.';
 }
 ?>
@@ -278,7 +283,7 @@ if ($view === 'listings' && !empty($facility)) {
     </style>
 </head>
 <body class="pr-app<?= $account !== null ? ' pr-workspace' : '' ?>">
-<?php if (!$account): ?>
+<?php if ($account === null): ?>
     <main class="access-wrap">
         <div class="pr-notice pr-notice--error" role="alert">
             <?= pr_icon('alert-circle') ?>
@@ -289,7 +294,10 @@ if ($view === 'listings' && !empty($facility)) {
         </div>
     </main>
 <?php else: ?>
-    <?php dashboardLayoutStart('admin', $view, true, [], $account['fullname'] ?? null, $notifications ?? null, null, 'dashboard.php', $pageTitle, $pageSub); ?>
+    <?php
+    $adminId = (int) $account['id'];
+    dashboardLayoutStart('admin', $view, true, [], $account['fullname'] ?? null, $notifications, null, 'dashboard.php', $pageTitle, $pageSub);
+    ?>
     <div class="pr-wrap" id="dashboardContent">
 
         <div id="adminFeedback" class="pr-notice pr-notice--info" role="status" hidden>
@@ -297,13 +305,13 @@ if ($view === 'listings' && !empty($facility)) {
             <span data-feedback-text></span>
         </div>
 
-        <?php if ($error): ?>
+        <?php if ($error !== null): ?>
             <div class="pr-notice pr-notice--error" role="alert">
                 <?= pr_icon('alert-circle') ?>
                 <span><?= h($error) ?></span>
             </div>
 
-        <?php elseif ($view === 'dashboard'): ?>
+        <?php elseif ($view === 'dashboard' && isset($metrics, $overview, $latestApplications)): ?>
 
             <div class="admin-dashboard-grid">
                 <section class="pr-card pr-workspace-focus">
@@ -450,7 +458,7 @@ if ($view === 'listings' && !empty($facility)) {
                 </article>
             </section>
 
-        <?php elseif ($view === 'users'): ?>
+        <?php elseif ($view === 'users' && isset($users)): ?>
             <?php
             $activeUserStatus = adminFilter('account_status');
             $activeUserRole = adminFilter('role');
@@ -568,7 +576,7 @@ if ($view === 'listings' && !empty($facility)) {
                 <?php endif; ?>
             <?php endforeach; ?>
 
-        <?php elseif ($view === 'applications'): ?>
+        <?php elseif ($view === 'applications' && isset($applications)): ?>
             <?php
             $activeAppStatus = adminFilter('status');
             $hasAppFilters = adminFilter('search') !== '' || $activeAppStatus !== '' || adminFilter('from') !== '' || adminFilter('to') !== '';
@@ -720,8 +728,8 @@ if ($view === 'listings' && !empty($facility)) {
                 </dialog>
             <?php endforeach; ?>
 
-        <?php elseif ($view === 'listings'): ?>
-            <?php if (!$facility): ?>
+        <?php elseif ($view === 'listings' && isset($facilities)): ?>
+            <?php if ($facilityDetail === null): ?>
                 <section class="pr-card">
                     <div class="pr-card-head">
                         <div style="display:flex;align-items:center;gap:10px;">
@@ -754,6 +762,8 @@ if ($view === 'listings' && !empty($facility)) {
                 </section>
             <?php else: ?>
                 <?php
+                ['facility' => $facility, 'assignments' => $assignments, 'permissions' => $permissions] = $facilityDetail;
+                $facilityId = (int) $facility['facility_id'];
                 $assignmentDialogs = [];
                 $canModerate = in_array($facility['listing_status'], ['Active', 'Suspended', 'Rejected'], true);
                 $isSuspend = $facility['listing_status'] === 'Active';
@@ -833,12 +843,14 @@ if ($view === 'listings' && !empty($facility)) {
                             <span class="pr-count-pill"><?= number_format((int) $permissions['total']) ?> Total</span>
                         </div>
                     </div>
-                    <?php adminTable($permissions, ['Permit Type', 'Status', 'Valid Until', 'Document', 'Verified At'], $params, static function ($row) use ($today) { ?>
+                    <?php adminTable($permissions, ['Permit Type', 'Status', 'Valid Until', 'Document', 'Verified At'], $params, static function ($row) use ($today) {
+                        $validUntil = $row['valid_until'] ?? null;
+                        ?>
                         <td><strong><?= h($row['permission_type']) ?></strong></td>
                         <td><?= adminBadge($row['permission_status']) ?></td>
                         <td class="pr-mono">
-                            <?= h($row['valid_until'] ?? 'Not set') ?>
-                            <?php if ($row['valid_until'] && $row['valid_until'] < $today): ?>
+                            <?= h($validUntil ?? 'Not set') ?>
+                            <?php if ($validUntil !== null && $validUntil !== '' && $validUntil < $today): ?>
                                 <span style="color:var(--pr-danger-text);font-weight:600;"> (Expired)</span>
                             <?php endif; ?>
                         </td>
@@ -900,7 +912,7 @@ if ($view === 'listings' && !empty($facility)) {
                 <?php endforeach; ?>
             <?php endif; ?>
 
-        <?php elseif ($view === 'platform_rules'): ?>
+        <?php elseif ($view === 'platform_rules' && isset($platformSettings)): ?>
             <section class="pr-card pr-form-card" style="max-width:860px;">
                 <div class="pr-card-head">
                     <div>
@@ -980,8 +992,14 @@ if ($view === 'listings' && !empty($facility)) {
                 </div>
             </section>
 
-        <?php elseif (in_array($view, ['audit_log', 'settings', 'reports'], true)): ?>
-            <?php require __DIR__ . '/../../app/views/admin/operations.php'; ?>
+        <?php elseif ($view === 'audit_log' && isset($audit)): ?>
+            <?php renderAdminAuditLog($audit, $params); ?>
+
+        <?php elseif ($view === 'settings'): ?>
+            <?php renderAdminSettings($adminId, $account); ?>
+
+        <?php elseif ($view === 'reports' && isset($reportStatus, $reviewReports)): ?>
+            <?php renderAdminReports($reviewReports, $reportStatus, $params); ?>
 
         <?php else: ?>
             <section class="pr-card">

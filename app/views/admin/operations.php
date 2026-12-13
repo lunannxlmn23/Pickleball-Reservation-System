@@ -1,11 +1,10 @@
 <?php
-if (!isset($view, $adminId, $account)) {
-    http_response_code(404);
-    exit;
-}
-?>
+require_once __DIR__ . '/../../shared/auth.php';
+denyDirectAccess(__FILE__);
 
-<?php if ($view === 'reports'): ?>
+function renderAdminReports(array $reviewReports, string $reportStatus, array $params): void
+{
+?>
     <nav class="pr-pill-strip" aria-label="Filter review reports by status">
         <?php foreach (['open' => 'Open', 'hidden' => 'Review Hidden', 'dismissed' => 'Dismissed', 'all' => 'All Reports'] as $key => $label): ?>
             <a class="pr-pill-tab<?= $reportStatus === $key ? ' is-active' : '' ?>" href="<?= h(adminUrl(['view' => 'reports', 'status' => $key])) ?>">
@@ -64,7 +63,12 @@ if (!isset($view, $adminId, $account)) {
         <?php }, 'No review reports match this filter.'); ?>
     </section>
 
-<?php elseif ($view === 'audit_log'): ?>
+<?php
+}
+
+function renderAdminAuditLog(array $audit, array $params): void
+{
+?>
     <?php
     $formatAuditSetting = static function (string $key, mixed $value): string {
         $labels = [
@@ -200,7 +204,12 @@ if (!isset($view, $adminId, $account)) {
         <?php }, 'No matching audit records.'); ?>
     </section>
 
-<?php else: ?>
+<?php
+}
+
+function renderAdminSettings(int $adminId, array $account): void
+{
+?>
     <div class="pr-settings-grid">
         <section class="pr-card" aria-labelledby="admin-profile-heading">
             <div class="pr-card-head">
@@ -264,4 +273,5 @@ if (!isset($view, $adminId, $account)) {
             </div>
         </section>
     </div>
-<?php endif; ?>
+<?php
+}

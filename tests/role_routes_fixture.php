@@ -71,6 +71,32 @@ final class RouteFixtureDatabase
                     'rejection_reason' => 'Synthetic reason', 'business_type' => 'individual',
                     'application_date' => '2026-01-01']];
             }
+        } elseif (($fixture['role'] ?? null) === 'admin' && str_contains($sql, 'FROM facilities f JOIN barangays b ON b.barangay_id = f.barangay_id')) {
+            $facility = ['facility_id' => 11, 'facility_name' => 'Synthetic Admin Facility', 'facility_type' => 'Public',
+                'listing_status' => 'Active', 'address' => 'Synthetic location', 'barangay_name' => 'Synthetic'];
+            if (str_starts_with($sql, 'SELECT COUNT(*)')) {
+                $rows = [['total' => 1]];
+            } elseif (str_contains($sql, 'WHERE f.facility_id = ?')) {
+                $rows = $args === [11] ? [$facility] : [];
+            } else {
+                $rows = [$facility + ['court_count' => 1, 'owners' => 'Synthetic Owner', 'needs_review' => false]];
+            }
+        } elseif (($fixture['role'] ?? null) === 'admin' && str_contains($sql, 'FROM court_permissions WHERE facility_id = ?')) {
+            $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
+                'permission_type' => 'Government Authorization', 'permission_status' => 'Approved',
+                'valid_until' => null, 'has_evidence' => true, 'verified_at' => null,
+            ]];
+        } elseif (($fixture['role'] ?? null) === 'admin' && str_contains($sql, 'FROM facility_owners a JOIN users u ON u.id = a.owner_id WHERE a.facility_id = ?')) {
+            $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
+                'facility_owner_id' => 27, 'assignment_status' => 'Active', 'owner_id' => 7,
+                'fullname' => 'Synthetic Owner', 'username' => 'synthetic_owner',
+            ]];
+        } elseif (str_contains($sql, 'FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id')) {
+            $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
+                'actor_id' => 1, 'fullname' => 'Synthetic Admin', 'action_name' => 'update_platform_rules',
+                'target_type' => 'platform_settings', 'target_id' => null,
+                'details' => '{"settings":{"slot_hold_minutes":15}}', 'created_at' => '2026-01-01 00:00:00',
+            ]];
         } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.facility_type')) {
             $this->assertScope($sql, $args, 0);
             $rows = !empty($fixture['unassigned']) ? [] : [['facility_id' => 11, 'facility_name' => 'Owner A Facility', 'facility_type' => 'Public',
