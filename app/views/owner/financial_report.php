@@ -245,16 +245,16 @@ $quickPills = $isRefundReport
                         ?>
                         <?php if ($isRefundReport): ?>
                             <?php
-                            $refundLabel = $record['is_completed']
+                            $refundLabel = $record['refund_status'] === 'Processing' ? 'Processing' : ($record['is_completed']
                                 ? 'Completed'
-                                : ($record['refund_required'] ? ($record['overdue'] ? 'Overdue' : 'Due') : 'Historical record');
+                                : ($record['refund_required'] ? ($record['overdue'] ? 'Overdue' : 'Due') : 'Historical record'));
                             $refundBadge = match ($refundLabel) {
                                 'Completed' => 'pr-badge--success',
                                 'Overdue' => 'pr-badge--danger',
                                 'Due' => 'pr-badge--warn',
                                 default => 'pr-badge--neutral',
                             };
-                            $canRecord = !empty($record['refund_required']) && empty($record['is_completed']);
+                            $canRecord = !empty($record['refund_required']) && empty($record['is_completed']) && $record['refund_status'] !== 'Processing';
                             ?>
                             <tr>
                                 <td>
@@ -368,9 +368,9 @@ $quickPills = $isRefundReport
                 <div class="pr-dialog-body">
                     <?php if ($isRefundReport): ?>
                         <?php
-                        $refundLabel = $record['is_completed']
+                        $refundLabel = $record['refund_status'] === 'Processing' ? 'Processing' : ($record['is_completed']
                             ? 'Completed'
-                            : ($record['refund_required'] ? ($record['overdue'] ? 'Overdue' : 'Due') : 'Historical record');
+                            : ($record['refund_required'] ? ($record['overdue'] ? 'Overdue' : 'Due') : 'Historical record'));
                         $refundBadge = match ($refundLabel) {
                             'Completed' => 'pr-badge--success',
                             'Overdue' => 'pr-badge--danger',
@@ -407,7 +407,7 @@ $quickPills = $isRefundReport
                             <?php endif; ?>
                         </div>
 
-                        <?php if ($record['refund_required'] && !$record['is_completed']): ?>
+                        <?php if ($record['refund_required'] && !$record['is_completed'] && $record['refund_status'] !== 'Processing'): ?>
                             <div class="pr-dialog-section">
                                 <span class="pr-dialog-section-title">Record Completed Refund</span>
                                 <div class="pr-notice pr-notice--info" style="margin-bottom:0;">
@@ -418,7 +418,7 @@ $quickPills = $isRefundReport
                                     <?php ownerActionFields('record_refund', 'reservation_id', (int) $record['reservation_id']); ?>
                                     <?php ownerFormFeedback(); ?>
                                     <label class="pr-field">
-                                        <span>Refund Reference or Completion Note</span>
+                                        <span>Refund Transfer Reference</span>
                                         <input name="refund_reference" class="pr-input" maxlength="500" placeholder="e.g. GCash Ref #1234567890 — refunded full deposit" required>
                                     </label>
                                     <div class="pr-form-actions">
@@ -461,7 +461,7 @@ $quickPills = $isRefundReport
                         <?php endif; ?>
                     <?php endif; ?>
                 </div>
-                <?php if (!$isRefundReport || !($record['refund_required'] && !$record['is_completed'])): ?>
+                <?php if (!$isRefundReport || !($record['refund_required'] && !$record['is_completed'] && $record['refund_status'] !== 'Processing')): ?>
                     <div class="pr-dialog-foot">
                         <button type="button" class="pr-btn pr-btn--secondary pr-btn--sm" data-dialog-close>Close</button>
                     </div>

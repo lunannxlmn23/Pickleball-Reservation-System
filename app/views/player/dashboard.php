@@ -236,7 +236,10 @@ function playerBookingTable(array $rows): void
                             <strong><?= playerEscape($start->format('M j, Y')) ?></strong>
                             <span class="pr-cell-sub"><?= playerEscape($start->format('g:i A') . ' – ' . $end->format('g:i A')) ?></span>
                         </td>
-                        <td role="cell" data-label="Status"><?php playerStatus($row['reservation_status']); ?></td>
+                        <td role="cell" data-label="Status">
+                            <?php playerStatus($row['reservation_status']); ?>
+                            <span class="pr-cell-sub"><?= playerEscape(reservationPaymentLabel($row)) ?></span>
+                        </td>
                         <td role="cell" data-label="Actions" style="text-align:right;">
                             <div style="display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;">
                                 <?php if ($liveHold): ?>
@@ -796,7 +799,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                             <strong style="display:block;margin-bottom:2px;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;">Important Reservation Notice</strong>
                             <span>
                             <?php if ($depositCents > 0 && $data['demoAvailable']): ?>
-                                Complete checkout to confirm your reservation.
+                                Submit the deposit through checkout for Owner review.
                             <?php elseif ($depositCents > 0): ?>
                                 Upload your deposit receipt for the facility to verify and confirm your booking.
                             <?php else: ?>
@@ -819,7 +822,9 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         <dt>Time</dt><dd class="pr-mono"><?= playerEscape(playerLocal($selected['start_time'])->format('g:i A') . ' – ' . playerLocal($selected['end_time'])->format('g:i A')) ?></dd>
                         <dt class="pr-breakdown-total">Hourly rate</dt><dd class="pr-breakdown-total"><?= playerMoney($selected['hourly_rate']) ?></dd>
                         <dt>Required deposit (<?= $percent ?>%)</dt><dd><?= playerMoney(playerFormatMoneyCents($depositCents)) ?></dd>
-                        <dt>Remaining balance</dt><dd><?= playerMoney(playerFormatMoneyCents($rateCents - $depositCents)) ?></dd>
+                        <?php if ($rateCents > $depositCents): ?>
+                            <dt>Pay at the facility</dt><dd><?= playerMoney(playerFormatMoneyCents($rateCents - $depositCents)) ?></dd>
+                        <?php endif; ?>
                     </dl>
                     <?php if (!$bookingReady): ?>
                         <div class="pr-notice pr-notice--warn" style="margin-top:16px;margin-bottom:0;">
@@ -969,7 +974,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         <div class="pr-notice pr-notice--info" style="margin-top:18px;">
                             <?= pr_icon('credit-card') ?>
                             <div>
-                                <strong style="display:block;margin-bottom:4px;">Owner Payment Instructions</strong>
+                                <strong style="display:block;margin-bottom:4px;">Deposit Payment Instructions</strong>
                                 <p style="color:inherit;"><?= nl2br(playerEscape($instructions !== '' ? $instructions : 'Contact the facility directly for their official payment destination before sending your deposit.')) ?></p>
                             </div>
                         </div>
@@ -985,7 +990,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                             </label>
                             <div class="pr-upload-zone">
                                 <label class="pr-field">
-                                    <span>Payment Receipt</span>
+                                    <span>Deposit Receipt</span>
                                     <input class="pr-input" type="file" name="receipt" accept="image/jpeg,image/png,application/pdf" required>
                                     <span class="pr-field-help">Upload a clear screenshot or document (JPG, PNG, or PDF · max 5 MB). Stored securely for Owner verification.</span>
                                 </label>
@@ -994,7 +999,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                                 <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('reservations', ['id' => $id]) ?>">View Reservation</a>
                                 <button class="pr-btn pr-btn--primary" type="submit">
                                     <?= pr_icon('upload', 'pr-icon pr-icon--sm') ?>
-                                    <span>Submit Payment Receipt</span>
+                                    <span>Submit Deposit Receipt</span>
                                 </button>
                             </div>
                         </form>
@@ -1032,8 +1037,11 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 <?php if ($live): ?>
                     <dl class="pr-breakdown">
                         <dt>Reservation total</dt><dd><?= playerMoney($booking['agreed_amount']) ?></dd>
-                        <dt>Balance after deposit</dt>
-                        <dd><?= playerMoney(playerFormatMoneyCents(playerAmountCents($booking['agreed_amount']) - playerAmountCents($booking['deposit_amount_snapshot']))) ?></dd>
+                        <?php $remainingCents = playerAmountCents($booking['agreed_amount']) - playerAmountCents($booking['deposit_amount_snapshot']); ?>
+                        <?php if ($remainingCents > 0): ?>
+                            <dt><?= $inAppCheckout ? 'Remaining in test booking' : 'Pay at the facility' ?></dt>
+                            <dd><?= playerMoney(playerFormatMoneyCents($remainingCents)) ?></dd>
+                        <?php endif; ?>
                         <dt class="pr-breakdown-total">Due now (<?= (int) $booking['deposit_percent_snapshot'] ?>% deposit)</dt>
                         <dd class="pr-breakdown-total"><?= playerMoney($booking['deposit_amount_snapshot']) ?></dd>
                     </dl>
@@ -1097,11 +1105,11 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         </div>
                         <div class="pr-meta-tile">
                             <span><?= pr_icon('shield-check', 'pr-icon pr-icon--sm') ?>Payment</span>
-                            <strong><?= playerEscape($isDemoPaid ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'Recorded')) ?></strong>
-                            <?php if ($isDemoPaid): ?>
-                                <small><?= playerMoney(playerFormatMoneyCents(playerAmountCents($booking['agreed_amount']) - playerAmountCents($booking['deposit_amount_snapshot']))) ?> balance remaining</small>
-                            <?php else: ?>
-                                <small><?= $isPending ? 'Owner review pending' : 'Current status' ?></small>
+                            <strong><?= playerEscape(reservationPaymentLabel($booking)) ?></strong>
+                            <?php if (($booking['on_site_balance'] ?? null) !== null): ?>
+                                <small>Pay <?= playerMoney($booking['on_site_balance']) ?> at the facility.</small>
+                            <?php elseif ($isPending): ?>
+                                <small>Owner review pending</small>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -1244,7 +1252,10 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     <dt>Schedule (Manila)</dt><dd class="pr-mono"><?= playerReservationTime($booking) ?></dd>
                     <dt>Hourly Rate</dt><dd class="pr-mono"><?= playerMoney($booking['agreed_amount']) ?></dd>
                     <dt>Deposit Snapshot</dt><dd class="pr-mono"><?= playerMoney($booking['deposit_amount_snapshot']) ?></dd>
-                    <dt>Payment Status</dt><dd><?= playerEscape($booking['demo_paid_at'] !== null ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'No payment recorded')) ?></dd>
+                    <dt>Payment Status</dt><dd><?= playerEscape(reservationPaymentLabel($booking)) ?></dd>
+                    <?php if (($booking['on_site_balance'] ?? null) !== null): ?>
+                        <dt>Pay at the facility</dt><dd><?= playerMoney($booking['on_site_balance']) ?></dd>
+                    <?php endif; ?>
                     <?php if (($booking['refund_due_amount'] ?? null) !== null): ?>
                         <dt>Refund Due</dt><dd><?= playerMoney($booking['refund_due_amount']) ?></dd>
                     <?php endif; ?>

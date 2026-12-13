@@ -74,6 +74,7 @@ runAuthPost(static function (): void {
             'reject_reservation' => ['reservation_id', 'reason'],
             'cancel_reservation' => ['reservation_id', 'reason', 'cancellation_category', 'misconduct_rule'],
             'check_in', 'mark_completed', 'mark_no_show' => ['reservation_id'],
+            'verify_full_payment' => ['reservation_id', 'payment_reference', 'collected_on_site'],
             'record_refund' => ['reservation_id', 'refund_reference'],
             'create_first_court' => ['barangay_id', 'address', 'facility_type', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
             'create_court' => ['facility_id', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
@@ -106,6 +107,12 @@ runAuthPost(static function (): void {
         $misconductRule = postString('misconduct_rule');
         if ($action === 'record_refund') {
             $reason = ownerText('refund_reference', 500);
+        }
+        if ($action === 'verify_full_payment') {
+            if (postString('collected_on_site') !== '1') {
+                throw new OwnerError('Confirm that the balance was collected at the facility.', 400);
+            }
+            $reason = ownerText('payment_reference', 500);
         }
         if ($reason !== null && ($reason === '' || !mb_check_encoding($reason, 'UTF-8')
             || mb_strlen($reason, 'UTF-8') > $reasonLimit
@@ -152,6 +159,9 @@ runAuthPost(static function (): void {
             'publish_listing' => 'settings',
             default => in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules',
         };
+        if ($action === 'verify_full_payment') {
+            $context['reservation'] = $id;
+        }
         $redirect = 'dashboard.php?' . http_build_query($context);
         if (!str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
             header_remove('Content-Type');

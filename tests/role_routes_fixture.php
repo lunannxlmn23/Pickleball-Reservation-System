@@ -122,13 +122,15 @@ final class RouteFixtureDatabase
             $rows = isset($fixture['check_in']) ? [['check_in' => $fixture['check_in'], 'check_out' => null]] : [];
         } elseif (str_starts_with($sql, 'SELECT r.player_id, r.booking_reference, r.refund_required, r.refund_done_at,')) {
             $rows = [['now_utc' => '2026-12-13 00:00:00', 'refund_required' => 0, 'refund_done_at' => null,
+                'balance_to_verify' => $fixture['balance_to_verify'] ?? null, 'payment_id' => 18,
+                'player_id' => 2, 'booking_reference' => 'PR-OWNER-STATUS',
                 'owner_balance' => ($fixture['status'] ?? null) === 'Held' ? '0.00' : '2.00',
                 'verified_payment' => ($fixture['status'] ?? null) === 'Held' ? '0.00' : '2.00']];
         } elseif (str_contains($sql, 'COUNT(*) AS total FROM facility_owners')) {
             $this->assertScope($sql, $args, 0);
-            $rows = [['total' => 0]];
+            $rows = [['total' => !empty($fixture['owner_checkout_view']) && str_contains($sql, 'JOIN users player') ? 1 : 0]];
         } elseif (str_contains($sql, 'AS today_count')) {
-            $this->assertScope($sql, $args, 4);
+            $this->assertScope($sql, $args, 6);
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
         } elseif (str_contains($sql, 'COUNT(DISTINCT r.player_id) AS players')) {
             $rows = [array_fill_keys(['total','players','active'],0)];
@@ -152,6 +154,18 @@ final class RouteFixtureDatabase
             $this->assertScope($sql, $args, 0);
         } elseif (str_contains($sql, 'AS upcoming') && str_contains($sql, 'r.player_id=?')) {
             $rows = [array_fill_keys(['total', 'cancelled', 'upcoming'], 0)];
+        } elseif (!empty($fixture['owner_checkout_view']) && str_starts_with($sql, 'SELECT r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,')) {
+            $this->assertScope($sql, $args, 0);
+            $start = gmdate('Y-m-d H:i:s', time() - 7200);
+            $rows = [[
+                'reservation_id' => 14, 'booking_reference' => 'PR-OWNER-VIEW', 'reservation_status' => 'Checked In',
+                'agreed_amount' => '10.00', 'deposit_amount_snapshot' => '2.00', 'verified_payment' => '2.00',
+                'balance_to_verify' => '8.00', 'payment_status' => 'Paid', 'payment_amount' => '2.00',
+                'verified_by' => 1, 'verified_at' => $start, 'start_time' => $start,
+                'end_time' => gmdate('Y-m-d H:i:s', time() - 3600), 'check_in' => $start,
+                'player_name' => 'Synthetic Player', 'court_name' => 'Synthetic Court',
+            ] + array_fill_keys(['hold_expires_at', 'check_out', 'refund_status', 'refund_required', 'refund_done_at',
+                'refund_paid_amount', 'refund_pending', 'rejection_reason', 'cancelled_at', 'demo_paid_at'], null)];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts')) {
             $this->assertScope($sql, $args, 0);
         } elseif (str_starts_with($sql, 'UPDATE notifications SET read_at')) {
