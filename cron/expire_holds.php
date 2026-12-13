@@ -6,35 +6,49 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../app/shared/job_runtime.php';
-reportJobFailures('Reservation hold expiry');
+reportJobFailures('Reservation lifecycle');
 require_once __DIR__ . '/../app/player/paymongo_demo.php';
+require_once __DIR__ . '/../app/shared/reservation_lifecycle.php';
 
+$inspect = ($argv[1] ?? null) === '--inspect' && count($argv) === 2;
+if (!$inspect && count($argv) !== 1) {
+    fwrite(STDERR, "Usage: php cron/expire_holds.php [--inspect]\n");
+    exit(2);
+}
 $db = playerDb();
+$now = $db->query('SELECT UTC_TIMESTAMP() AS now_utc')->fetch_assoc()['now_utc'];
+if ($inspect) {
+    $db->begin_transaction(MYSQLI_TRANS_START_READ_ONLY);
+    try {
+        echo json_encode(['as_of_utc' => $now] + inspectReservationLifecycle($db, $now), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT) . PHP_EOL;
+    } finally {
+        $db->rollback();
+    }
+    exit;
+}
+
+$db->query('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
 $expired = 0;
-do {
+$retries = 0;
+while (true) {
     $db->begin_transaction();
     try {
-        $holds = $db->query("SELECT r.reservation_id FROM reservations r
-            WHERE r.reservation_status = 'Held' AND r.hold_expires_at <= UTC_TIMESTAMP()
-                AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.reservation_id = r.reservation_id
-                    AND p.payment_status IN ('Paid', 'Pending Verification'))
-            ORDER BY r.hold_expires_at, r.reservation_id LIMIT 100 FOR UPDATE SKIP LOCKED")
-            ->fetch_all(MYSQLI_ASSOC);
-        foreach ($holds as $hold) {
-            $db->execute_query("UPDATE reservations SET reservation_status = 'Expired'
-                WHERE reservation_id = ? AND reservation_status = 'Held'
-                    AND hold_expires_at <= UTC_TIMESTAMP()", [(int) $hold['reservation_id']]);
-            if ($db->affected_rows === 1) {
-                playerReservationAudit($db, null, 'expire_hold', (int) $hold['reservation_id'], 'Held', 'Expired');
-                ++$expired;
-            }
-        }
+        $batch = expireReservationHoldsBatch($db, $now);
         $db->commit();
+        $expired += $batch['changed'];
+        $retries = 0;
     } catch (Throwable $error) {
         $db->rollback();
+        if ($error instanceof mysqli_sql_exception && in_array($error->getCode(), [1205, 1213], true) && ++$retries <= 3) {
+            usleep(50000 * $retries);
+            continue;
+        }
         throw $error;
     }
-} while (count($holds) === 100);
+    if ($batch['selected'] < 100) {
+        break;
+    }
+}
 
 paymongoDemoCloseExpired($db);
-echo 'Expired ' . $expired . " unpaid reservation hold(s).\n";
+echo "Expired {$expired} unpaid reservation hold(s).\n";

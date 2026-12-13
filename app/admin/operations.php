@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/admin_data.php';
 require_once __DIR__ . '/reviews.php';
+require_once __DIR__ . '/../shared/refund_policy.php';
 denyDirectAccess(__FILE__);
 
 function adminOverview(mysqli $db): array
@@ -133,7 +134,7 @@ function adminDisputes(mysqli $db, ?int $id = null, bool $latest = false): array
         JOIN users p ON p.id = r.player_id JOIN court_schedules s ON s.schedule_id = r.schedule_id
         JOIN courts c ON c.court_id = s.court_id JOIN facilities f ON f.facility_id = c.facility_id';
     if ($id !== null) {
-        $from .= ' LEFT JOIN payments pay ON pay.reservation_id = r.reservation_id
+        $from .= ' ' . RESERVATION_CANCELLATION_AUDIT . ' LEFT JOIN payments pay ON pay.reservation_id = r.reservation_id
             LEFT JOIN refunds rf ON rf.payment_id = pay.payment_id AND rf.refund_status = \'Completed\'
             LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
             LEFT JOIN users actor ON actor.id = COALESCE(r.no_show_confirmed_by, r.completed_by)
@@ -144,6 +145,7 @@ function adminDisputes(mysqli $db, ?int $id = null, bool $latest = false): array
             WHERE d.dispute_id = ?';
         return adminRows($db, "SELECT d.*, p.fullname, f.facility_name, c.court_name, r.booking_reference, r.reservation_status,
             r.refund_required, r.refund_done_at, r.refund_reference, rf.refund_id AS completed_refund_id,
+            r.cancellation_reason, cancellation.details AS cancellation_details,
             s.start_time, s.end_time, t.check_in, t.check_out,
             COALESCE(actor.fullname, cancellation_actor.fullname) AS result_actor,
             COALESCE(r.no_show_confirmed_at,r.completed_at,r.cancelled_at) AS result_time,
@@ -170,7 +172,7 @@ function adminDecideDispute(mysqli $db, int $admin, int $id, string $decision, s
     }
     adminFacility($db, (int) $target['facility_id'], true);
     $reservationId = (int) $target['reservation_id'];
-    $row = adminRows($db, 'SELECT player_id, reservation_status, no_show_confirmed_by FROM reservations WHERE reservation_id = ? FOR UPDATE',
+    $row = adminRows($db, 'SELECT player_id, reservation_status, cancelled_by, refund_done_at, no_show_confirmed_by FROM reservations WHERE reservation_id = ? FOR UPDATE',
         [$reservationId])[0];
     $dispute = adminRows($db, 'SELECT decision FROM disputes WHERE dispute_id = ? FOR UPDATE', [$id])[0];
     if ($dispute['decision'] !== null || ($decision === 'overturn_no_show' && $row['reservation_status'] !== 'No-Show')) {
@@ -178,6 +180,14 @@ function adminDecideDispute(mysqli $db, int $admin, int $id, string $decision, s
     }
     $payment = adminRows($db, "SELECT payment_status FROM payments WHERE reservation_id = ? FOR UPDATE", [$reservationId])[0] ?? null;
     $refund = $decision === 'require_refund' || ($decision === 'overturn_no_show' && $payment !== null);
+    $ownerBalance = null;
+    if ($decision === 'require_refund' && $row['cancelled_by'] === 'owner') {
+        $balance = adminRows($db, 'SELECT (' . RESERVATION_OWNER_REFUND_BALANCE . ') AS balance
+            FROM reservations r LEFT JOIN payments p ON p.reservation_id=r.reservation_id
+            LEFT JOIN refunds f ON f.payment_id=p.payment_id WHERE r.reservation_id=? FOR UPDATE', [$reservationId])[0]['balance'];
+        $refund = $row['refund_done_at'] === null && (float) $balance > 0;
+        $ownerBalance = $refund ? $balance : '0.00';
+    }
     if ($decision === 'overturn_no_show') {
         $db->execute_query("UPDATE reservations SET reservation_status = 'Cancelled', cancelled_by = 'admin',
             cancelled_at = UTC_TIMESTAMP(), cancellation_reason = ? WHERE reservation_id = ?", [$reason, $reservationId]);
@@ -189,14 +199,18 @@ function adminDecideDispute(mysqli $db, int $admin, int $id, string $decision, s
     $db->execute_query('UPDATE disputes SET decision = ?, decision_reason = ?, decided_by = ?, decided_at = UTC_TIMESTAMP()
         WHERE dispute_id = ?', [$decision, $reason, $admin, $id]);
     $notification = 'Dispute #' . $id . ' decision: ' . str_replace('_', ' ', $decision) . '. Reason: ' . $reason;
+    if ($ownerBalance !== null) {
+        $notification .= $refund ? '. Refund due: PHP ' . $ownerBalance . '.' : '. No monetary refund balance remains.';
+    }
     notifyUser($db, (int) $row['player_id'], $notification);
     $owners = adminRows($db, "SELECT owner_id FROM facility_owners WHERE facility_id = ? AND assignment_status = 'Active'
         UNION SELECT id FROM users WHERE id = ? AND role = 'owner'", [$target['facility_id'], $row['no_show_confirmed_by']]);
     foreach ($owners as $owner) {
         notifyUser($db, (int) $owner['owner_id'], $notification);
     }
-    if ($decision !== 'uphold') {
-        adminAudit($db, $admin, $decision, 'reservation', $reservationId, ['reason' => $reason, 'dispute_id' => $id, 'refund_required' => $refund]);
+    if ($decision !== 'uphold' || $row['cancelled_by'] === 'owner') {
+        adminAudit($db, $admin, $decision, 'reservation', $reservationId, ['reason' => $reason, 'dispute_id' => $id, 'refund_required' => $refund]
+            + ($ownerBalance !== null ? ['refund_due_amount' => $ownerBalance] : []));
     }
     return 'Dispute decision recorded.';
 }

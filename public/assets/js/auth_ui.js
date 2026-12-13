@@ -98,25 +98,6 @@ document.addEventListener('DOMContentLoaded', () => {
             visualPanel.addEventListener('mouseenter', () => window.clearInterval(rotateTimer));
             visualPanel.addEventListener('mouseleave', startRotation);
         }
-
-        // Subtle pointer parallax on fine-pointer desktops
-        if (!prefersReducedMotion && window.matchMedia('(pointer: fine)').matches) {
-            visualPanel.addEventListener('mousemove', (event) => {
-                const rect = visualPanel.getBoundingClientRect();
-                const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-                const ny = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-                const activeSlide = visualPanel.querySelector('.visual-slide.is-active');
-                if (activeSlide) {
-                    activeSlide.style.transform = `scale(1.02) translate3d(${(-nx * 5).toFixed(2)}px, ${(-ny * 5).toFixed(2)}px, 0)`;
-                }
-            });
-
-            visualPanel.addEventListener('mouseleave', () => {
-                slides.forEach((slide) => {
-                    slide.style.transform = '';
-                });
-            });
-        }
     }
 
     /* ---------------------------------------------------------

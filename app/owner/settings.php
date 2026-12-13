@@ -49,6 +49,20 @@ function ownerSaveFacilityProfile(mysqli $db, int $owner, int $facility): array
     }
     $db->execute_query('UPDATE facilities SET facility_name=?,address=?,contact_number=?,description=? WHERE facility_id=?',
         [$name,$address,$contact ?: null,$description ?: null,$facility]);
-    ownerAudit($db, $owner, 'save_facility_profile', 'facility', $facility, []);
+    $details = [];
+    if (array_key_exists('booking_rules', $_POST)) {
+        $rules = is_string($_POST['booking_rules']) ? trim(str_replace(["\r\n", "\r"], "\n", $_POST['booking_rules'])) : null;
+        if ($rules === null || !mb_check_encoding($rules, 'UTF-8') || mb_strlen($rules) > 600
+            || preg_match('/[\x00-\x09\x0B-\x1F\x7F]/', $rules)) {
+            throw new OwnerError('Enter facility rules of up to 600 characters, one rule per line.', 400);
+        }
+        $rules = implode("\n", array_filter(array_map('trim', explode("\n", $rules)), static fn (string $line): bool => $line !== ''));
+        if (!playerHasColumn(playerSchemaCapabilities($db), 'facilities', 'booking_rules')) {
+            throw new OwnerError('Facility booking rules require the database upgrade.', 503);
+        }
+        $db->execute_query('UPDATE facilities SET booking_rules=? WHERE facility_id=?', [$rules === '' ? null : $rules, $facility]);
+        $details['booking_rules'] = $rules;
+    }
+    ownerAudit($db, $owner, 'save_facility_profile', 'facility', $facility, $details);
     return ['facility'=>$facility,'message'=>'Facility profile saved.'];
 }

@@ -212,6 +212,10 @@ try {
         case 'platform_rules':
             $platformSettings = adminSettings($db);
             break;
+        case 'disputes':
+            $dispute = isset($_GET['dispute']) ? adminDisputes($db, adminId($_GET['dispute'])) : null;
+            $disputes = $dispute === null ? adminDisputes($db) : null;
+            break;
         case 'audit_log':
             $audit = adminAuditPage($db);
             break;
@@ -237,6 +241,7 @@ $adminMeta = [
     'listings' => ['Facility Listings', 'View facilities, change status, and manage owners.'],
     'users' => ['Users', 'View and manage player, owner, and admin accounts.'],
     'platform_rules' => ['Platform Rules', 'Set booking hold time, deposit limits, and grace periods.'],
+    'disputes' => ['Disputes', 'Review disputed reservation outcomes and refund decisions.'],
     'audit_log' => ['Audit Log', 'See a record of past admin and owner actions.'],
     'settings' => ['Settings', 'Update your name, email, and password.'],
     'reports' => ['Reviews & Reports', 'Check reported reviews and choose whether to hide or keep them.'],
@@ -873,6 +878,61 @@ if ($view === 'listings' && !empty($facility)) {
                 <?php endforeach; ?>
             <?php endif; ?>
 
+        <?php elseif ($view === 'disputes'): ?>
+            <section class="pr-card">
+                <?php if ($dispute === null): ?>
+                    <?php adminTable($disputes, ['Dispute', 'Player', 'Facility', 'Filed', 'Status'], $params, static function ($row) { ?>
+                        <td><a href="<?= h(adminUrl(['view' => 'disputes', 'dispute' => (int) $row['dispute_id']])) ?>">Review #<?= (int) $row['dispute_id'] ?></a></td>
+                        <td><?= h($row['fullname']) ?></td><td><?= h($row['facility_name']) ?></td>
+                        <td><?= h(adminDate($row['created_at'])) ?></td><td><?= h($row['decision'] ?? 'Open') ?></td>
+                    <?php }, 'No disputes filed.'); ?>
+                <?php else: ?>
+                    <?php $cancellation = json_decode($dispute['cancellation_details'] ?? '', true) ?: []; ?>
+                    <div class="pr-card-body">
+                        <a class="pr-back-link" href="<?= h(adminUrl(['view' => 'disputes'])) ?>">Back to disputes</a>
+                        <h2 class="pr-card-title">Dispute #<?= (int) $dispute['dispute_id'] ?> · <?= h($dispute['booking_reference']) ?></h2>
+                        <dl class="pr-dl">
+                            <dt>Player</dt><dd><?= h($dispute['fullname']) ?></dd>
+                            <dt>Facility and Court</dt><dd><?= h($dispute['facility_name'] . ' · ' . $dispute['court_name']) ?></dd>
+                            <dt>Scheduled Time</dt><dd><?= h(adminDate($dispute['start_time']) . ' – ' . adminDate($dispute['end_time'])) ?></dd>
+                            <dt>Attendance</dt><dd><?= h(adminDate($dispute['check_in']) . ' / ' . adminDate($dispute['check_out'])) ?></dd>
+                            <dt>Outcome</dt><dd><?= h($dispute['reservation_status'] . ' · ' . adminDate($dispute['result_time']) . ' · ' . ($dispute['result_actor'] ?? 'System')) ?></dd>
+                            <dt>Player’s Explanation</dt><dd><?= h($dispute['reason']) ?></dd>
+                            <?php if ($dispute['cancellation_reason'] !== null): ?>
+                                <dt>Cancellation Reason</dt><dd><?= h($dispute['cancellation_reason']) ?></dd>
+                            <?php endif; ?>
+                            <?php if (isset(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category'] ?? ''])): ?>
+                                <dt>Cancellation Category</dt><dd><?= h(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category']]) ?></dd>
+                            <?php endif; ?>
+                            <?php if (!empty($cancellation['misconduct_rule'])): ?>
+                                <dt>Disclosed Rule Cited</dt><dd><?= h($cancellation['misconduct_rule']) ?></dd>
+                            <?php endif; ?>
+                            <?php if (!empty($cancellation['refund_withheld'])): ?>
+                                <dt>Original Refund Decision</dt><dd>No new refund was recorded at cancellation.</dd>
+                            <?php endif; ?>
+                            <dt>Recorded Payment</dt><dd><?= h($dispute['amount'] === null ? 'No payment recorded' : 'PHP ' . $dispute['amount'] . ' · ' . $dispute['payment_status']) ?></dd>
+                            <?php if ($dispute['decision'] !== null): ?>
+                                <dt>Decision</dt><dd><?= h(ucfirst(str_replace('_', ' ', $dispute['decision'])) . ' · ' . $dispute['decision_reason']) ?></dd>
+                            <?php endif; ?>
+                        </dl>
+                        <div class="pr-step-actions">
+                            <?php if ($dispute['evidence_key']): ?><a class="pr-btn pr-btn--secondary" href="dispute_file.php?kind=evidence&amp;id=<?= (int) $dispute['dispute_id'] ?>">View Player Evidence</a><?php endif; ?>
+                            <?php if ($dispute['has_receipt']): ?><a class="pr-btn pr-btn--secondary" href="dispute_file.php?kind=receipt&amp;id=<?= (int) $dispute['dispute_id'] ?>">View Payment Evidence</a><?php endif; ?>
+                        </div>
+                        <?php if ($dispute['decision'] === null): ?>
+                            <?php adminForm('decide_dispute', (int) $dispute['dispute_id'], 'pr-form-stack', 'Record this dispute decision?'); ?>
+                                <label class="pr-field"><span>Decision</span><select class="pr-select" name="decision" required>
+                                    <option value="">Choose a decision</option><option value="uphold">Uphold</option>
+                                    <option value="require_refund">Require Outstanding Refund</option>
+                                    <?php if ($dispute['reservation_status'] === 'No-Show'): ?><option value="overturn_no_show">Overturn No-Show</option><?php endif; ?>
+                                </select></label>
+                                <?php adminReason('Explain the decision'); ?>
+                                <button class="pr-btn pr-btn--primary" type="submit">Record Decision</button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+            </section>
         <?php elseif ($view === 'platform_rules'): ?>
             <section class="pr-card pr-form-card" style="max-width:860px;">
                 <div class="pr-card-head">
@@ -1034,7 +1094,10 @@ if ($view === 'listings' && !empty($facility)) {
             form.dataset.busy = 'true';
             form.setAttribute('aria-busy', 'true');
             const button = form.querySelector('button[type="submit"]') || form.querySelector('button');
-            if (button) button.disabled = true;
+            if (button) {
+                button.disabled = true;
+                button.classList.add('is-loading');
+            }
             let result;
             try {
                 const response = await fetch(form.getAttribute('action'), { method: 'POST', body: new FormData(form) });
@@ -1049,7 +1112,10 @@ if ($view === 'listings' && !empty($facility)) {
             } finally {
                 delete form.dataset.busy;
                 form.removeAttribute('aria-busy');
-                if (button) button.disabled = false;
+                if (button) {
+                    button.disabled = false;
+                    button.classList.remove('is-loading');
+                }
             }
             try {
                 sessionStorage.setItem(flashKey, result.message);

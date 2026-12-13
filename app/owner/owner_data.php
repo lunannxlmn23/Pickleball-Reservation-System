@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../shared/auth.php';
 require_once __DIR__ . '/../shared/notifications.php';
+require_once __DIR__ . '/../player/player_data.php';
 denyDirectAccess(__FILE__);
 
 final class OwnerError extends RuntimeException {}
@@ -208,18 +209,27 @@ function ownerSchedules(mysqli $db, int $ownerId, int $facilityId, int $page,
     }
     return ownerPage($db, $from,
         'c.court_id, c.court_name, c.court_status, s.schedule_id, s.start_time, s.end_time, s.schedule_status, s.block_reason, s.calendar_closed,
-        EXISTS (SELECT 1 FROM reservations r WHERE r.active_schedule_id = s.schedule_id) AS held,
+        EXISTS (SELECT 1 FROM reservations r WHERE r.schedule_id = s.schedule_id
+            AND ((r.active_schedule_id IS NOT NULL AND (r.reservation_status <> \'Held\'
+                OR r.hold_expires_at > UTC_TIMESTAMP() OR ' . RESERVATION_HOLD_PROTECTED . '))
+                OR (r.reservation_status = \'Completed\' AND s.end_time > UTC_TIMESTAMP()))) AS held,
         EXISTS (SELECT 1 FROM reservations r WHERE r.schedule_id = s.schedule_id) AS has_reservations',
         's.start_time DESC, s.schedule_id DESC', $params, $page, $size);
+}
+
+function ownerDemoPaymentsAvailable(mysqli $db): bool
+{
+    return (bool) ownerRows($db, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
+        AND TABLE_NAME='paymongo_demo_checkouts' AND COLUMN_NAME='paid_at'", []);
 }
 
 function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page, ?string $status = null,
     ?int $courtId = null, ?DateTimeImmutable $date = null, string $search = '', int $size = 20, ?int $reservationId = null): array
 {
-    $hasDemo = (bool) ownerRows($db, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
-        AND TABLE_NAME='paymongo_demo_checkouts' AND COLUMN_NAME='paid_at'", []);
+    $hasDemo = ownerDemoPaymentsAvailable($db);
     $demoJoin = $hasDemo ? 'LEFT JOIN paymongo_demo_checkouts d ON d.reservation_id=r.reservation_id' : '';
     $demoPaid = $hasDemo ? 'd.paid_at' : 'NULL';
+    $cancellationAudit = RESERVATION_CANCELLATION_AUDIT;
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
         JOIN court_schedules s ON s.court_id = c.court_id
         JOIN reservations r ON r.schedule_id = s.schedule_id
@@ -227,6 +237,7 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
         LEFT JOIN refunds f ON f.payment_id = p.payment_id
+        $cancellationAudit
         $demoJoin
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'";
     $params = [$ownerId, $facilityId];
@@ -253,59 +264,91 @@ function ownerReservations(mysqli $db, int $ownerId, int $facilityId, int $page,
     return ownerPage($db, $from,
         'r.reservation_id, r.booking_reference, r.reservation_status, r.agreed_amount,
         r.deposit_amount_snapshot, r.hold_expires_at, r.rejection_reason,
-        r.cancellation_reason, r.cancelled_at, r.cancelled_by, r.refund_required, r.refund_done_at, r.no_show_grace_snapshot,
+        r.cancellation_reason, r.cancelled_at, r.cancelled_by, r.cancellation_policy_snapshot,
+        cancellation.details AS cancellation_details, r.refund_required AS existing_refund_obligation,
+        (' . RESERVATION_REFUND_DUE . ') AS refund_required, r.refund_done_at,
+        (' . RESERVATION_VERIFIED_PAYMENT . ') AS verified_payment,
+        CASE WHEN r.refund_done_at IS NULL THEN (' . RESERVATION_OWNER_REFUND_BALANCE . ') ELSE 0 END AS refundable_balance,
+        (r.reservation_status = \'Held\' AND ' . RESERVATION_HOLD_PROTECTED . ') AS protected_hold,
         r.rejected_at, player.fullname AS player_name, c.court_name, s.start_time, s.end_time,
         p.payment_id, p.amount AS payment_amount, p.payment_status, p.verified_by, p.verified_at,
         p.receipt_path, p.submitted_at, ' . $demoPaid . ' AS demo_paid_at,
         t.check_in, t.check_out,
-        CASE WHEN r.refund_done_at IS NOT NULL OR f.refund_status = \'Completed\' THEN \'Completed\'
-             WHEN r.refund_required = 1 THEN \'Required\' ELSE f.refund_status END AS refund_status',
+        CASE WHEN ' . RESERVATION_REFUND_DUE . ' THEN \'Required\'
+             WHEN r.refund_done_at IS NOT NULL OR f.refund_status = \'Completed\' THEN \'Completed\'
+             ELSE f.refund_status END AS refund_status, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS refund_due_amount',
         's.start_time DESC, r.reservation_id DESC', $params, $page, $size);
 }
 
-function ownerCanCancelReservation(string $status, ?string $expiresAt, string $startTime, string $now): bool
+function ownerCanCancelReservation(string $status, ?string $expiresAt, string $startTime, string $endTime, string $now): bool
 {
+    if ($endTime <= $now) {
+        return false;
+    }
     return match ($status) {
         'Held' => $expiresAt !== null && $expiresAt > $now,
-        'Confirmed' => $startTime > $now,
+        'Confirmed' => true,
+        'Checked In' => $startTime <= $now,
         default => false,
     };
 }
 
-function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, string $startTime,
-    ?string $reason, ?int $disabledCourtId = null): string
+function ownerCancelReservation(mysqli $db, int $ownerId, array $reservation, string $startTime, string $cancelBefore,
+    ?string $reason, string $category, ?int $disabledCourtId = null, string $misconductRule = ''): string
 {
     if ($reason === null || trim($reason) === '') {
         throw new OwnerError('A cancellation reason is required.', 400);
     }
-    $status = $reservation['reservation_status'];
-    if (!ownerCanCancelReservation($status, $reservation['hold_expires_at'], $startTime, gmdate('Y-m-d H:i:s'))) {
-        throw new OwnerError('This reservation is no longer eligible for cancellation.', 409);
+    if (!isset(RESERVATION_CANCELLATION_CATEGORIES[$category])) {
+        throw new OwnerError('Choose a valid cancellation category.', 400);
     }
+    $rule = null;
+    if ($category === 'misconduct' && $misconductRule !== '') {
+        $number = ownerInteger($misconductRule);
+        $rules = reservationDisclosedRules($reservation['cancellation_policy_snapshot'] ?? null);
+        if ($number === null || !isset($rules[$number - 1])) {
+            throw new OwnerError('Choose a rule disclosed when the Player booked, or continue with the applicable refund.', 400);
+        }
+        $rule = $rules[$number - 1];
+    }
+    $status = $reservation['reservation_status'];
     $reservationId = (int) $reservation['reservation_id'];
-    $refundRequired = $status === 'Confirmed';
-    $db->execute_query("UPDATE reservations SET reservation_status = 'Cancelled', cancellation_reason = ?,
-        cancelled_by = 'owner', cancelled_at = UTC_TIMESTAMP(), refund_required = ?, hold_expires_at = NULL
+    $refund = ownerLockedRefund($db, $reservationId);
+    $now = $refund['now_utc'];
+    $open = $refund['refund_done_at'] === null && playerAmountCents($refund['owner_balance']) > 0;
+    $withheld = $open && !$refund['refund_required'] && $category === 'misconduct' && $now >= $startTime && $rule !== null;
+    $refundRequired = (bool) $refund['refund_required'] || ($open && !$withheld);
+    $dueAmount = $refundRequired && $open ? $refund['owner_balance'] : null;
+    $db->execute_query("UPDATE reservations r SET reservation_status = 'Cancelled', cancellation_reason = ?,
+        cancelled_by = 'owner', cancelled_at = ?, refund_required = ?,
+        refund_required_at = IF(?, COALESCE(refund_required_at, ?), refund_required_at), hold_expires_at = NULL
         WHERE reservation_id = ? AND reservation_status = ?
-        AND ((reservation_status = 'Held' AND hold_expires_at > UTC_TIMESTAMP())
-          OR (reservation_status = 'Confirmed' AND ? > UTC_TIMESTAMP()))",
-        [$reason, (int) $refundRequired, $reservationId, $status, $startTime]);
+        AND ((reservation_status = 'Held' AND hold_expires_at > UTC_TIMESTAMP() AND NOT " . RESERVATION_HOLD_PROTECTED . ")
+            OR reservation_status = 'Confirmed' OR (reservation_status = 'Checked In' AND ? <= UTC_TIMESTAMP()))
+        AND ? > UTC_TIMESTAMP()",
+        [$reason, $now, (int) $refundRequired, (int) ($dueAmount !== null), $now, $reservationId, $status, $startTime, $cancelBefore]);
     if ($db->affected_rows !== 1) {
         throw new OwnerError('This reservation is no longer eligible for cancellation.', 409);
     }
     ownerAudit($db, $ownerId, $disabledCourtId === null ? 'cancel_reservation' : 'court_disable_cancel',
         'reservation', $reservationId, [
             'previous_status' => $status, 'status' => 'Cancelled', 'reason' => $reason,
-            'refund_required' => $refundRequired,
+            'category' => $category, 'misconduct_rule' => $rule, 'refund_withheld' => $withheld,
+            'verified_payment' => $refund['verified_payment'], 'refund_required' => $refundRequired, 'refund_due_amount' => $dueAmount,
         ] + ($disabledCourtId === null ? [] : ['court_id' => $disabledCourtId]));
-    return $refundRequired
-        ? 'Reservation cancelled. A full refund is required.'
-        : 'Reservation cancelled.';
+    return match (true) {
+        $dueAmount !== null => ' A refund of PHP ' . $dueAmount . ' is due.',
+        $withheld => ' The facility recorded no new refund obligation for a documented rule violation.',
+        default => ' No monetary refund balance is due.',
+    };
 }
 
 function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $reservationId,
-    ?string $reason): array
+    ?string $reason, string $category = '', string $misconductRule = ''): array
 {
+    if (!in_array($action, ['cancel_reservation', 'check_in', 'mark_completed', 'mark_no_show', 'record_refund', 'confirm_reservation', 'reject_reservation'], true)) {
+        throw new OwnerError('This Owner action is unavailable.', 400);
+    }
     $target = ownerRows($db, "SELECT f.facility_id, c.court_id, s.schedule_id
         FROM reservations r JOIN court_schedules s ON s.schedule_id = r.schedule_id
         JOIN courts c ON c.court_id = s.court_id JOIN facilities f ON f.facility_id = c.facility_id
@@ -319,32 +362,34 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     $facilityId = (int) $target['facility_id'];
     $courtId = (int) $target['court_id'];
     $scheduleId = (int) $target['schedule_id'];
-    $facility = ownerRows($db, 'SELECT facility_id, no_show_grace_minutes FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
+    $facility = ownerRows($db, 'SELECT facility_id FROM facilities WHERE facility_id = ? FOR UPDATE', [$facilityId])[0] ?? null;
     $court = ownerRows($db, 'SELECT court_id FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE',
         [$courtId, $facilityId])[0] ?? null;
     ownerAccount($db, $ownerId, true);
     $assignment = ownerRows($db, 'SELECT assignment_status FROM facility_owners WHERE facility_id = ? AND owner_id = ? FOR UPDATE',
         [$facilityId, $ownerId])[0] ?? null;
-    $schedule = ownerRows($db, 'SELECT schedule_id, start_time FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
+    $schedule = ownerRows($db, 'SELECT schedule_id, start_time, end_time FROM court_schedules WHERE schedule_id = ? AND court_id = ? FOR UPDATE',
         [$scheduleId, $courtId])[0] ?? null;
     $reservation = ownerRows($db, 'SELECT reservation_id, reservation_status, agreed_amount,
-        hold_expires_at, deposit_amount_snapshot, no_show_grace_snapshot, player_id, booking_reference FROM reservations
+        hold_expires_at, deposit_amount_snapshot, player_id, booking_reference, cancellation_policy_snapshot FROM reservations
         WHERE reservation_id = ? AND schedule_id = ? FOR UPDATE', [$reservationId, $scheduleId])[0] ?? null;
     if ($facility === null || $court === null || $schedule === null || $reservation === null
         || ($assignment['assignment_status'] ?? null) !== 'Active') {
         throw new OwnerError('Reservation not available.', 404);
     }
     if ($action === 'cancel_reservation') {
-        $message = ownerCancelReservation($db, $ownerId, $reservation, $schedule['start_time'], $reason);
+        $refundNotice = ownerCancelReservation($db, $ownerId, $reservation, $schedule['start_time'], $schedule['end_time'], $reason, $category,
+            misconductRule: $misconductRule);
         if (isset($reservation['player_id'])) {
+            $disputeNotice = $category === 'misconduct' ? ' You can open a dispute from the reservation details after the scheduled slot ends.' : '';
             notifyPlayerBooking($db, (int) $reservation['player_id'], 'cancellation',
-                'Reservation ' . $reservation['booking_reference'] . ' was cancelled by the facility. ' . $message);
+                'Reservation ' . $reservation['booking_reference'] . ' was cancelled by the facility. '
+                . RESERVATION_CANCELLATION_CATEGORIES[$category] . ': ' . trim($reason) . '.' . $refundNotice . $disputeNotice);
         }
-        return ['facility' => $facilityId, 'message' => $message];
+        return ['facility' => $facilityId, 'message' => 'Reservation cancelled.' . $refundNotice];
     }
     if (in_array($action, ['check_in', 'mark_completed', 'mark_no_show'], true)) {
-        $message = ownerMarkResult($db, $ownerId, $action, $reservation, $schedule['start_time'],
-            (int) ($reservation['no_show_grace_snapshot'] ?? $facility['no_show_grace_minutes']));
+        $message = ownerMarkResult($db, $ownerId, $action, $reservation, $schedule['start_time'], $schedule['end_time']);
         return ['facility' => $facilityId, 'message' => $message];
     }
     if ($action === 'record_refund') {
@@ -353,16 +398,18 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
     if (!in_array($reservation['reservation_status'], ['Pending', 'Held'], true)) {
         throw new OwnerError('This reservation has already been reviewed. Reload and try again.', 409);
     }
-    if ($reservation['reservation_status'] === 'Held'
-        && ($reservation['hold_expires_at'] === null || $reservation['hold_expires_at'] <= gmdate('Y-m-d H:i:s'))) {
-        throw new OwnerError('This unpaid hold has expired.', 409);
-    }
-
     $payments = ownerRows($db, 'SELECT payment_id, amount, payment_status, verified_by, verified_at,
         receipt_path, submitted_at
         FROM payments WHERE reservation_id = ? FOR UPDATE', [$reservationId]);
     if ($payments) {
         ownerRows($db, 'SELECT refund_id FROM refunds WHERE payment_id = ? FOR UPDATE', [(int) $payments[0]['payment_id']]);
+    }
+    if ($reservation['reservation_status'] === 'Held') {
+        $reviewable = ownerRows($db, 'SELECT 1 FROM reservations r WHERE r.reservation_id = ?
+            AND (r.hold_expires_at > UTC_TIMESTAMP() OR ' . RESERVATION_HOLD_PROTECTED . ')', [$reservationId]);
+        if (!$reviewable) {
+            throw new OwnerError('This unpaid hold has expired.', 409);
+        }
     }
 
     if ($action === 'confirm_reservation') {
@@ -377,13 +424,17 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
         if ($amountComparison > 0) {
             $payment = $payments[0] ?? null;
             $manualReceipt = $payment !== null && $payment['payment_status'] === 'Pending Verification'
-                && $payment['receipt_path'] !== null && $payment['submitted_at'] !== null
+                && !empty($payment['receipt_path']) && $payment['submitted_at'] !== null
+                && ($reservation['reservation_status'] === 'Pending' || $payment['submitted_at'] < $reservation['hold_expires_at'])
                 && $reservation['deposit_amount_snapshot'] !== null
                 && ownerMoneyCompare((string) $payment['amount'], (string) $reservation['deposit_amount_snapshot']) === 0;
             $previouslyVerified = $payment !== null && $payment['payment_status'] === 'Paid'
                 && $payment['verified_by'] !== null && $payment['verified_at'] !== null
                 && ownerMoneyCompare((string) $payment['amount'], $agreed) === 0;
-            if (!$manualReceipt && !$previouslyVerified) {
+            $demoPaid = $reservation['reservation_status'] === 'Pending' && !$manualReceipt && !$previouslyVerified
+                && ownerDemoPaymentsAvailable($db)
+                && ownerRows($db, 'SELECT 1 FROM paymongo_demo_checkouts WHERE reservation_id = ? AND paid_at IS NOT NULL', [$reservationId]);
+            if (!$manualReceipt && !$previouslyVerified && !$demoPaid) {
                 throw new OwnerError('A matching payment receipt must be reviewed before confirmation.', 409);
             }
             if ($manualReceipt) {
@@ -401,7 +452,7 @@ function ownerReservationChange(mysqli $db, int $ownerId, string $action, int $r
                 'Reservation ' . $reservation['booking_reference'] . ' was confirmed.');
         }
     } else {
-        if ($reason === null) {
+        if ($reason === null || trim($reason) === '') {
             throw new OwnerError('A rejection reason is required.', 400);
         }
         $db->execute_query("UPDATE reservations SET reservation_status = 'Rejected', rejection_reason = ?,
@@ -515,21 +566,26 @@ function ownerChangeSchedule(mysqli $db, int $ownerId, string $action, int $id,
     return ['facility' => $facilityId, 'court' => $courtId, 'date' => $day];
 }
 
-function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId, int $grace): array
+function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId): array
 {
     $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Manila'));
     $month = $today->modify('first day of this month');
+    $hasDemo = ownerDemoPaymentsAvailable($db);
+    $demoJoin = $hasDemo ? 'LEFT JOIN paymongo_demo_checkouts d ON d.reservation_id=r.reservation_id' : '';
+    $demoReview = $hasDemo ? 'OR d.paid_at IS NOT NULL' : '';
+    $activeHold = "(r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP() OR " . RESERVATION_HOLD_PROTECTED . ')';
     return ownerRows($db, "SELECT
         COUNT(CASE WHEN s.start_time >= ? AND s.start_time < ?
             AND r.reservation_status NOT IN ('Cancelled', 'Rejected', 'Expired')
-            AND (r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP()) THEN 1 END) AS today_count,
+            AND $activeHold THEN 1 END) AS today_count,
         COUNT(CASE WHEN s.start_time > UTC_TIMESTAMP() AND r.active_schedule_id IS NOT NULL
-            AND (r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP()) THEN 1 END) AS upcoming,
-        COUNT(CASE WHEN r.reservation_status = 'Pending' AND p.payment_status = 'Pending Verification'
-            AND p.receipt_path IS NOT NULL THEN 1 END) AS receipts_due,
-        COUNT(CASE WHEN (r.reservation_status = 'Confirmed' AND t.check_in IS NULL
-                AND TIMESTAMPADD(MINUTE, COALESCE(r.no_show_grace_snapshot, ?), s.start_time) <= UTC_TIMESTAMP())
-            OR (r.reservation_status = 'Checked In' AND t.check_in IS NOT NULL AND s.end_time <= UTC_TIMESTAMP())
+            AND $activeHold THEN 1 END) AS upcoming,
+        COUNT(CASE WHEN (r.reservation_status = 'Pending' AND ((p.payment_status = 'Pending Verification'
+            AND p.receipt_path IS NOT NULL) $demoReview))
+            OR (r.reservation_status = 'Held' AND " . RESERVATION_HOLD_PROTECTED . ") THEN 1 END) AS receipts_due,
+        COUNT(CASE WHEN s.end_time <= UTC_TIMESTAMP() AND (
+            (r.reservation_status = 'Checked In' AND t.check_in >= s.start_time AND t.check_in < s.end_time)
+            OR (r.reservation_status = 'Confirmed' AND (t.check_in IS NULL OR t.check_in < s.start_time OR t.check_in >= s.end_time)))
             THEN 1 END) AS results_due,
         COALESCE(SUM(CASE WHEN p.payment_status = 'Paid' AND p.verified_at >= ? AND p.verified_at < ?
             THEN p.amount ELSE 0 END), 0) AS recorded
@@ -538,8 +594,9 @@ function ownerDashboardMetrics(mysqli $db, int $ownerId, int $facilityId, int $g
         JOIN reservations r ON r.schedule_id = s.schedule_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         LEFT JOIN attendance t ON t.reservation_id = r.reservation_id
+        $demoJoin
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'",
-        [ownerUtc($today), ownerUtc($today->modify('+1 day')), $grace,
+        [ownerUtc($today), ownerUtc($today->modify('+1 day')),
             ownerUtc($month), ownerUtc($month->modify('+1 month')), $ownerId, $facilityId])[0];
 }
 
@@ -548,19 +605,21 @@ function ownerPortfolioMetrics(mysqli $db, int $ownerId): array
     $assigned = "FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id
         JOIN facilities f ON f.facility_id=c.facility_id";
     $scope = "a.owner_id=? AND a.assignment_status='Active'";
+    $activeHold = "(r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP() OR " . RESERVATION_HOLD_PROTECTED . ')';
     $booking = ownerRows($db, "SELECT COUNT(*) AS total,COUNT(DISTINCT r.player_id) AS players,
         COUNT(CASE WHEN r.active_schedule_id IS NOT NULL AND s.end_time>UTC_TIMESTAMP()
-            AND (r.reservation_status<>'Held' OR r.hold_expires_at>UTC_TIMESTAMP()) THEN 1 END) AS active
+            AND $activeHold THEN 1 END) AS active
         $assigned JOIN court_schedules s ON s.court_id=c.court_id
         JOIN reservations r ON r.schedule_id=s.schedule_id WHERE $scope", [$ownerId])[0];
-    $calendar = playerCalendarCondition(playerSchemaCapabilities($db));
+    $schema = playerSchemaCapabilities($db);
+    $calendar = playerCalendarCondition($schema);
+    $conflict = playerSlotHasConflict($schema);
     return $booking + ownerRows($db, "SELECT COUNT(*) AS courts,
         COUNT(CASE WHEN c.court_status='Active' THEN 1 END) AS active_courts,
         COUNT(CASE WHEN c.court_status='Active' AND f.listing_status='Active'
             AND EXISTS(SELECT 1 FROM court_schedules s WHERE s.court_id=c.court_id
                 AND s.start_time>UTC_TIMESTAMP() AND s.start_time<UTC_TIMESTAMP()+INTERVAL 30 DAY
                 AND s.end_time=TIMESTAMPADD(HOUR,1,s.start_time) AND s.schedule_status='Available' AND ($calendar)
-                AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.active_schedule_id=s.schedule_id
-                    AND (r.reservation_status<>'Held' OR r.hold_expires_at IS NULL OR r.hold_expires_at>UTC_TIMESTAMP())))
+                AND NOT $conflict)
             THEN 1 END) AS available $assigned WHERE $scope", [$ownerId])[0];
 }

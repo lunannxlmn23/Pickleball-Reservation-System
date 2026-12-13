@@ -61,9 +61,11 @@
         const panel = event.currentTarget;
         if (panel.getAttribute('aria-busy') === 'true') return;
         const buttons = panel.querySelectorAll('.pr-notif-form button');
+        const submitBtn = form.querySelector('button[type="submit"], button:not([type])');
         const feedback = panel.querySelector('[data-notification-feedback]');
         panel.setAttribute('aria-busy', 'true');
         buttons.forEach(button => { button.disabled = true; });
+        submitBtn?.classList.add('is-loading');
         feedback.hidden = true;
         try {
             const response = await fetch(form.getAttribute('action'), {
@@ -83,6 +85,7 @@
         }
         panel.removeAttribute('aria-busy');
         buttons.forEach(button => { button.disabled = false; });
+        submitBtn?.classList.remove('is-loading');
         feedback.hidden = false;
     });
 
@@ -100,26 +103,60 @@
         });
     });
 
-    // Shared accessible <dialog> helpers
+    // Shared accessible <dialog> helpers with smooth closing transition
     const dialogTriggers = new WeakMap();
+    const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const closeDialogSmoothly = (dialog) => {
+        if (!dialog || !dialog.open || dialog.classList.contains('is-closing')) return;
+        if (prefersReducedMotion()) {
+            dialog.close();
+            return;
+        }
+        dialog.classList.add('is-closing');
+        const finish = () => {
+            window.clearTimeout(fallback);
+            dialog.removeEventListener('animationend', onAnimationEnd);
+            dialog.classList.remove('is-closing');
+            if (dialog.open) dialog.close();
+        };
+        const onAnimationEnd = (event) => {
+            if (event.target === dialog && event.animationName === 'prDialogOut') finish();
+        };
+        const fallback = window.setTimeout(finish, 200);
+        dialog.addEventListener('animationend', onAnimationEnd);
+    };
+
     document.querySelectorAll('[data-dialog-open]').forEach((trigger) => {
         trigger.addEventListener('click', () => {
             const id = trigger.getAttribute('data-dialog-open');
             const dialog = id ? document.getElementById(id) : null;
-            if (!dialog || typeof dialog.showModal !== 'function') return;
-            dialogTriggers.set(dialog, trigger);
-            if (!dialog.open) dialog.showModal();
+            if (!dialog || dialog.open || typeof dialog.showModal !== 'function') return;
+            const previousDialog = trigger.matches('[data-dialog-close]') ? trigger.closest('dialog[open]') : null;
+            const returnFocus = previousDialog ? dialogTriggers.get(previousDialog) : trigger;
+            if (previousDialog) {
+                dialogTriggers.delete(previousDialog);
+                previousDialog.close();
+            }
+            if (returnFocus) dialogTriggers.set(dialog, returnFocus);
+            dialog.showModal();
         });
     });
 
     document.querySelectorAll('dialog.pr-dialog').forEach((dialog) => {
         dialog.querySelectorAll('[data-dialog-close]').forEach((btn) => {
-            btn.addEventListener('click', () => dialog.close());
+            btn.addEventListener('click', () => closeDialogSmoothly(dialog));
         });
         dialog.addEventListener('click', (event) => {
-            if (event.target === dialog) dialog.close();
+            if (event.target === dialog) closeDialogSmoothly(dialog);
+        });
+        dialog.addEventListener('cancel', (event) => {
+            if (prefersReducedMotion()) return;
+            event.preventDefault();
+            closeDialogSmoothly(dialog);
         });
         dialog.addEventListener('close', () => {
+            dialog.classList.remove('is-closing');
             const trigger = dialogTriggers.get(dialog);
             if (trigger && typeof trigger.focus === 'function') trigger.focus();
         });

@@ -71,7 +71,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         registrationInProgress = true;
-        submitButton.disabled = true;
+        submitButton.disabled = true; submitButton.classList.add('is-loading');
         try {
             const response = await fetch(form.action, {
                 method: 'POST',
@@ -108,7 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showAlert({ icon: 'error', title: 'Registration failed', text: 'Unable to complete the request. Please try again.' });
         } finally {
             registrationInProgress = false;
-            submitButton.disabled = false;
+            submitButton.disabled = false; submitButton.classList.remove('is-loading');
         }
     });
 });

@@ -11,29 +11,27 @@ function ownerAudit(mysqli $db, int $ownerId, string $action, string $target, in
         [$ownerId, $action, $target, $id, json_encode($details, JSON_THROW_ON_ERROR)]);
 }
 
-function ownerResultAllowed(string $action, string $status, ?string $checkIn, string $start, int $grace, string $now): bool
+function ownerResultAllowed(string $action, string $status, ?string $checkIn, string $start, string $end, string $now): bool
 {
-    $nowTs = strtotime($now . ' UTC');
-    $startTs = strtotime($start . ' UTC');
+    $validCheckIn = $checkIn !== null && $checkIn >= $start && $checkIn < $end;
     return match ($action) {
         'check_in' => $status === 'Confirmed' && $checkIn === null
-            && $nowTs >= $startTs && $nowTs < $startTs + 3600,
-        'mark_completed' => $status === 'Checked In' && $checkIn !== null && $checkIn <= $now,
-        'mark_no_show' => $status === 'Confirmed' && $checkIn === null
-            && $nowTs >= $startTs + max($grace, RESERVATION_REFUND_GRACE_MINUTES) * 60,
+            && $now >= $start && $now < $end,
+        'mark_completed' => $status === 'Checked In' && $validCheckIn && $checkIn <= $now,
+        'mark_no_show' => $status === 'Confirmed' && !$validCheckIn && $now >= $end,
         default => false,
     };
 }
 
-function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reservation, string $start, int $grace): string
+function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reservation, string $start, string $end): string
 {
     $id = (int) $reservation['reservation_id'];
     $status = $reservation['reservation_status'];
     $attendance = ownerRows($db, 'SELECT check_in, check_out FROM attendance WHERE reservation_id = ? FOR UPDATE', [$id])[0] ?? null;
     $now = ownerRows($db, 'SELECT UTC_TIMESTAMP() AS now_utc', [])[0]['now_utc'];
-    if (!ownerResultAllowed($action, $status, $attendance['check_in'] ?? null, $start, $grace, $now)) {
+    if (!ownerResultAllowed($action, $status, $attendance['check_in'] ?? null, $start, $end, $now)) {
         if ($action === 'check_in' && $status === 'Confirmed' && ($attendance['check_in'] ?? null) === null
-            && strtotime($now . ' UTC') < strtotime($start . ' UTC')) {
+            && ($now < $start || $now >= $end)) {
             throw new OwnerError('Check-in is only allowed during the allotted reservation time.', 409);
         }
         throw new OwnerError('This reservation is not eligible for that attendance action.', 409);
@@ -58,28 +56,46 @@ function ownerMarkResult(mysqli $db, int $ownerId, string $action, array $reserv
             $newStatus = 'Completed';
             break;
         case 'mark_no_show':
-            $db->execute_query("UPDATE reservations SET reservation_status = 'No-Show', no_show_flagged_at = COALESCE(no_show_flagged_at, ?),
-                no_show_confirmed_by = ?, no_show_confirmed_at = ? WHERE reservation_id = ?", [$now, $ownerId, $now, $id]);
+            $db->execute_query("UPDATE reservations SET reservation_status = 'No-Show',
+                no_show_flagged_at = COALESCE(no_show_flagged_at, ?), no_show_confirmed_by = ?, no_show_confirmed_at = ?
+                WHERE reservation_id = ?", [$now, $ownerId, $now, $id]);
             $newStatus = 'No-Show';
+            notifyUser($db, (int) $reservation['player_id'],
+                'The facility marked reservation ' . $reservation['booking_reference'] . ' as No-Show.');
             break;
     }
-    ownerAudit($db, $ownerId, $action, 'reservation', $id, ['previous_status' => $status, 'status' => $newStatus]);
+    ownerAudit($db, $ownerId, $action, 'reservation', $id, ['previous_status' => $status, 'status' => $newStatus]
+        + ($action === 'mark_completed' ? ['completed_early' => $now < $end] : []));
     return 'Reservation marked ' . $newStatus . '.';
+}
+
+// The caller already holds the reservation lock. Lock payment and refund evidence before computing the balance.
+function ownerLockedRefund(mysqli $db, int $reservationId): array
+{
+    return ownerRows($db, 'SELECT r.player_id, r.booking_reference, r.refund_required, r.refund_done_at,
+        UTC_TIMESTAMP() AS now_utc, (' . RESERVATION_OWNER_REFUND_BALANCE . ') AS owner_balance,
+        (' . RESERVATION_VERIFIED_PAYMENT . ') AS verified_payment,
+        (' . RESERVATION_REFUND_DUE . ') AS is_due, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS due_amount
+        FROM reservations r LEFT JOIN payments p ON p.reservation_id = r.reservation_id
+        LEFT JOIN refunds f ON f.payment_id = p.payment_id WHERE r.reservation_id = ? FOR UPDATE', [$reservationId])[0];
 }
 
 function ownerRecordRefund(mysqli $db, int $ownerId, int $reservationId, string $reference): string
 {
+    $refund = ownerLockedRefund($db, $reservationId);
+    if (!$refund['is_due']) {
+        throw new OwnerError('This reservation has no outstanding refund to record.', 409);
+    }
     $db->execute_query("UPDATE reservations r SET refund_done_at = UTC_TIMESTAMP(), refund_done_by = ?, refund_reference = ?
-        WHERE reservation_id = ? AND refund_required = 1 AND refund_done_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM payments p JOIN refunds f ON f.payment_id=p.payment_id
-            WHERE p.reservation_id=r.reservation_id AND f.refund_status='Completed')",
+        WHERE reservation_id = ? AND refund_required = 1 AND refund_done_at IS NULL",
         [$ownerId, $reference, $reservationId]);
     if ($db->affected_rows !== 1) {
         throw new OwnerError('This reservation has no outstanding refund to record.', 409);
     }
-    ownerAudit($db, $ownerId, 'record_refund', 'reservation', $reservationId, ['reference' => $reference]);
-    $recipient = ownerRows($db, 'SELECT player_id,booking_reference FROM reservations WHERE reservation_id=?', [$reservationId])[0];
-    notifyUser($db, (int) $recipient['player_id'], 'The facility recorded a completed refund for ' . $recipient['booking_reference'] . '.');
+    $amount = $refund['due_amount'];
+    ownerAudit($db, $ownerId, 'record_refund', 'reservation', $reservationId, ['reference' => $reference, 'amount' => $amount]);
+    $description = $amount === null ? 'a completed refund' : 'a refund of PHP ' . $amount;
+    notifyUser($db, (int) $refund['player_id'], 'The facility recorded ' . $description . ' for ' . $refund['booking_reference'] . '.');
     return 'Refund completion recorded.';
 }
 
@@ -91,9 +107,10 @@ function ownerRefundsDue(mysqli $db, int $ownerId, int $facilityId, int $page): 
         JOIN reservations r ON r.schedule_id = s.schedule_id
         JOIN users u ON u.id = r.player_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
+        LEFT JOIN refunds f ON f.payment_id = p.payment_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'
-          AND r.refund_required = 1 AND r.refund_done_at IS NULL";
+          AND " . RESERVATION_REFUND_DUE;
     return ownerPage($db, $from, 'r.reservation_id, r.booking_reference, u.fullname, c.court_name,
-        r.cancelled_at, p.amount, p.payment_status', 'r.cancelled_at DESC, r.reservation_id DESC',
+        r.cancelled_at, (' . RESERVATION_REFUND_DUE_AMOUNT . ') AS amount, p.payment_status', 'r.cancelled_at DESC, r.reservation_id DESC',
         [$ownerId, $facilityId], $page);
 }

@@ -2,15 +2,15 @@
 
 ## Owner assignment and reporting
 
-Approved Owners with a complete documented application and no assignment history can open **Owner Dashboard → Add Court** to create their first facility and court. The form uses the approved business name and asks the Owner for the actual address, barangay, and Public or Private facility classification. A single transaction creates the Pending Approval facility, active assignment, first court, and audit records. The Owner cannot submit an existing facility ID. Admin repair remains available for verified exceptional cases. An Owner with an existing facility adds courts under that facility and inherits its location.
+Approved Owners with a complete documented application and no assignment history can open **Owner Dashboard → Add Court** to create their first facility and court. The form shows the approved business name and registered address and asks the Owner to select the database-backed barangay and Public or Private facility classification. A single transaction creates the Pending Approval facility, active assignment, first court, and audit records. The Owner cannot submit an existing facility ID. An Owner with an existing facility adds courts under that facility and inherits its location.
 
-The Admin Verified Barangay dropdown and Player Book Court filter both read `barangays`. Before rollout, confirm the application schema name and obtain approval for a live data change. Make a restorable backup and verify it on a separate disposable schema. In MySQL Workbench select the approved schema, open [the Sogod barangay seed](database/seed_sogod_barangays.sql), and execute it once. The seed adds missing location names and retains existing IDs, names and unrelated rows. It treats an optional Barangay prefix and Poblacion suffix on Zone names as equivalent. Verify the names with `SELECT barangay_id, barangay_name FROM barangays ORDER BY barangay_name;` and confirm the Admin and Player selectors render the records.
+The Owner first-court selector and Player Book Court filter both read `barangays`. Before rollout, confirm the application schema name and obtain approval for a live data change. Make a restorable backup and verify it on a separate disposable schema. In MySQL Workbench select the approved schema, open [the Sogod barangay seed](database/seed_sogod_barangays.sql), and execute it once. The seed adds missing location names and retains existing IDs, names and unrelated rows. It treats an optional Barangay prefix and Poblacion suffix on Zone names as equivalent. Verify the names with `SELECT barangay_id, barangay_name FROM barangays ORDER BY barangay_name;` and confirm the Owner and Player selectors render the records.
 
-For approved application #1, sign in as the Owner and open **Manage Courts → Add Court**. Confirm the approved facility name, select the actual barangay and classification, and provide the address and first-court details. The actual database now has all nine approved barangays following the authorized seed and verified backup restore. This Owner’s facility has not been created.
+For approved application #1, sign in as the Owner and open **Manage Courts → Add Court**. Confirm the approved facility name and registered address, select the actual barangay and classification, and provide the first-court details. The actual database now has all nine approved barangays following the authorized seed and verified backup restore. This Owner’s facility has not been created.
 
 The Owner application records a business name and a free-text address. It has no facility foreign key. Admin approval verifies the documented application, grants Owner access and sends a notification. The Owner signs in after approval, provides the actual facility details and creates their first court through the Owner dashboard. The default Pending Approval listing stays outside Player discovery until published.
 
-For an existing orphaned approval, Admin opens Owner Applications, selects the documented approved Owner, verifies the facility details against the supporting documents, and records the repair reason. The repair records the application, Owner and new facility in the audit record. It refuses any assignment history or exact existing match in the selected barangay. Review similar names and addresses before proceeding. When the verified facility already exists, use the audited assignment correction under Listings. This release adds no migration and includes no automatic repair on page load.
+The exceptional Admin repair remains available through the authorized, audited backend action. Admin verifies the facility details against the supporting documents and records the repair reason. The repair records the application, Owner and new facility in the audit record. It refuses any assignment history or exact existing match in the selected barangay. Review similar names and addresses before proceeding.
 
 The [Owner frontend handoff](OWNER_FRONTEND_HANDOFF.md) defines metric scope, routes, form inputs and empty states. Confirmed refund reporting uses the recorded payment amount, or the explicit amount on a completed historical refund record. Rows without a reliable historical amount show it as unavailable. The reporting scope is the selected facility, with monthly verified totals based on Manila calendar boundaries.
 
@@ -24,7 +24,7 @@ The December 1, 2026 notes below document earlier decisions. See **PickleReserve
 - Multiple Owners may manage a facility. The existing `facility_owners` join table remains the source of ownership and authorization.
 - Booking approval follows manual Owner verification of the recorded GCash or bank-transfer payment. No gateway is configured, so the app must not label a click or an uploaded receipt as a successful payment.
 - Check-in remains an Owner-recorded action for the first release; no QR workflow is established.
-- The existing one-hour schedule and 15-minute no-show grace period remain in place.
+- Each schedule is one hour. Owners can mark a booking No-Show after its scheduled end.
 
 ## Decisions still open before production
 
@@ -66,9 +66,9 @@ Do not apply the migration files to the live database as-is. First establish who
 
 After reconciliation, set `PICKLERESERVE_PRIVATE_STORAGE` to a restricted path outside the public document root and schedule `cron/expire_holds.php` through the hosting provider's actual scheduler. Creating the PHP file alone does not run it.
 
-## Gateway adapter status
+## Payment gateway
 
-No payment gateway is configured. The implementation keeps the existing manual verification workflow and does not fake successful payments. A provider adapter and validated idempotent webhook still need to be selected and configured before automatic payment confirmation or automated refunds can be offered.
+The standard payment flow uses uploaded receipts and manual Owner verification. The optional PayMongo adapter is test-mode only. It records the sandbox payment result for Owner review and leaves real payment and refund records separate.
 # PickleReserve v3 setup
 
 Serve only the `public/` directory. On Windows, run `serve.cmd` from the project root for local review; it works when PowerShell script execution is disabled. It checks Fileinfo and enables it for the PHP worker, then sets the upload limits and private-storage path. A bare `php -S` command does not apply these required settings. PHP modules load `config/database.php` by filesystem path. See the [project layout](README.md).
@@ -82,13 +82,35 @@ Use PHP with `mysqli`, `mbstring`, and `fileinfo`, plus MySQL 8.0. Configure the
 
 | Script | Suggested interval | Effect |
 | --- | --- | --- |
-| `php cron/expire_holds.php` | Every minute | Expires eligible unpaid holds and audits transitions. |
+| `php cron/expire_holds.php` | Every minute | Expires eligible unpaid holds, releases their slots, and records the change in the audit log. Notifies Players and assigned Owners. |
 | `php cron/send_booking_reminders.php` | Every minute | Sends one in-app reminder per eligible upcoming confirmation and prunes old rate-limit counters. |
 | `php cron/generate_owner_slots.php` | Daily | Refreshes the rolling Owner schedule window. |
 
 The default reminder preference is off. Players can select a reminder lead time under Settings. Booking confirmation and Owner cancellation alerts default to on. Governance and dispute notices remain available independently of these preferences. Use the deployment's web server to deny direct access to configuration, SQL, documentation, and test paths, and serve the site over HTTPS.
 
 ## Windows scheduler and deployment review
+
+### Reservation lifecycle scheduler
+
+On localhost, run `php cron/expire_holds.php` from the app root when testing automatic processing. For unattended local operation, create a Windows Task Scheduler task that runs the full path to `php.exe` with `cron/expire_holds.php` as its argument, the application root as its start directory, and a trigger repeating every minute. Use the disposable app copy's database configuration for tests.
+
+In production, configure one job in the hosting scheduler. For example, a Linux crontab entry is `* * * * * cd /path/to/PickleReserve && /usr/bin/php cron/expire_holds.php`. The worker uses database UTC, locks reservation rows in batches, and commits hold expirations with their audit and notifications. Concurrent runs skip locked work and can pick it up on the next run.
+
+Run `php cron/expire_holds.php --inspect` to check overdue bookings in read-only mode. The `no_shows_due` count identifies ended Confirmed bookings without a valid check-in for Owner review. Owners mark attendance outcomes from Reservations. The Player refund cutoff keeps its existing policy.
+
+### Early completion and Owner refunds
+
+Early completion uses the normal Completed status and records the actual checkout and completion times. Availability and the locked booking check treat an overlapping Completed reservation as occupying its original slot until the scheduled end. The original slot times, payment, and check-in stay on the record.
+
+For eligible Owner cancellations, PickleReserve uses the recorded verified payment and deducts completed refund records. The cancellation audit records the category and balance at cancellation. Refunds Due and earnings show the remaining obligation. Earnings deduct completed refunds from recorded net, with the balance due shown separately. To close the obligation, send the outstanding amount externally and record the transfer reference in PickleReserve. Existing partial refund entries and payment evidence remain in place. Player-requested and No-Show refund rules continue to use their existing workflow.
+
+### Cancellation categories, facility rules, and disputes
+
+Apply `database/migrations/20261213_facility_booking_rules.sql` to enable the optional facility rules field. It adds one nullable column and leaves historical booking terms as recorded. Owners publish one rule per line in Facility Information. Booking review shows those rules and binds the hold request to the version displayed. A rules edit between review and hold requires the Player to review again. Rules added or edited later cannot justify withholding a refund for an earlier booking.
+
+Owner cancellations require a category and detailed reason. Facility or Equipment Issue, Owner-Related Cancellation, and Other Reason return the verified payment less completed refunds. The same calculation applies to every pre-start cancellation. During the slot, Player Misconduct with a cited rule from the original booking can leave the reservation with no new refund obligation. With no applicable disclosed rule, the full remaining verified payment is due. Existing obligations remain payable. The Owner's report and cited rule are retained for review, and a misconduct cancellation does not change the Player's account status.
+
+Players can file a misconduct dispute after the slot ends within the booking's dispute window, including when the Owner recorded no refund. The Admin Disputes view reuses evidence access and the existing decisions. A decision requiring a refund on an Owner cancellation opens only the remaining verified amount. The Owner records the external transfer manually. Dispute access does not confer routine court, schedule, or reservation controls.
 
 ### Reviews & Reports
 

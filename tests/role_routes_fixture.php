@@ -44,7 +44,7 @@ final class RouteFixtureDatabase
         global $fixture;
         $sql = preg_replace('/\s+/', ' ', trim($sql));
         if ((($fixture['missing_notifications'] ?? false) && str_contains($sql, 'FROM notifications'))
-            || (($fixture['missing_disputes'] ?? false) && str_contains($sql, 'FROM disputes'))
+            || (($fixture['missing_reports'] ?? false) && str_contains($sql, 'FROM review_reports'))
             || (($fixture['missing_audit'] ?? false) && str_contains($sql, 'FROM audit_logs'))
             || (($fixture['missing_settings'] ?? false) && str_contains($sql, 'FROM platform_settings'))) {
             throw new RouteFixtureSqlException('Synthetic missing table', 1146);
@@ -77,8 +77,14 @@ final class RouteFixtureDatabase
                 'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1')) {
             $rows = !empty($fixture['unassigned']) ? [] : [['facility_owner_id' => 1]];
-        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name FROM owner_applications a')) {
-            $rows = !empty($fixture['setup_application']) ? [['application_id' => 1, 'business_name' => 'Synthetic Approved Facility']] : [];
+        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name, a.business_address, a.contact_number FROM owner_applications a')) {
+            if ($args !== [1] || !str_contains($sql, 'a.user_id = ?') || !str_contains($sql, "a.application_status = 'approved'")) {
+                throw new LogicException('First-court setup must use the signed-in Owner’s approved application.');
+            }
+            $rows = !empty($fixture['setup_application']) ? [[
+                'application_id' => 1, 'business_name' => 'Synthetic Approved Facility',
+                'business_address' => 'Synthetic address', 'contact_number' => '555 0100',
+            ]] : [];
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00', 'deposit_percent' => null]];
@@ -99,22 +105,30 @@ final class RouteFixtureDatabase
         } elseif (str_starts_with($sql, 'SELECT f.facility_id FROM facility_owners')
             || str_starts_with($sql, 'SELECT c.facility_id FROM courts c JOIN facility_owners')) {
             $this->assertScope($sql, $args, 1);
-        } elseif (str_starts_with($sql, 'SELECT facility_id, no_show_grace_minutes FROM facilities WHERE')) {
+        } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE')) {
             $rows = [['facility_id' => 11, 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT court_id FROM courts WHERE')) {
             $rows = [['court_id' => 12]];
         } elseif (str_starts_with($sql, 'SELECT assignment_status FROM facility_owners')) {
             $rows = [['assignment_status' => $fixture['assignment'] ?? 'Active']];
-        } elseif (str_starts_with($sql, 'SELECT schedule_id, start_time FROM court_schedules')) {
-            $rows = [['schedule_id' => 13, 'start_time' => $fixture['start'] ?? '2099-01-01 00:00:00']];
+        } elseif (str_starts_with($sql, 'SELECT schedule_id, start_time, end_time FROM court_schedules')) {
+            $rows = [['schedule_id' => 13, 'start_time' => $fixture['start'] ?? '2099-01-01 00:00:00',
+                'end_time' => $fixture['end'] ?? '2099-01-01 01:00:00']];
         } elseif (str_starts_with($sql, 'SELECT reservation_id, reservation_status, agreed_amount')) {
             $rows = [['reservation_id' => 14, 'reservation_status' => $fixture['status'],
-                'hold_expires_at' => $fixture['expires'] ?? null]];
+                'hold_expires_at' => $fixture['expires'] ?? null, 'refund_required' => 0,
+                'player_id' => $fixture['no_show_player'] ?? null, 'booking_reference' => 'PR-OWNER-STATUS']];
+        } elseif (str_starts_with($sql, 'SELECT check_in, check_out FROM attendance')) {
+            $rows = isset($fixture['check_in']) ? [['check_in' => $fixture['check_in'], 'check_out' => null]] : [];
+        } elseif (str_starts_with($sql, 'SELECT r.player_id, r.booking_reference, r.refund_required, r.refund_done_at,')) {
+            $rows = [['now_utc' => '2026-12-13 00:00:00', 'refund_required' => 0, 'refund_done_at' => null,
+                'owner_balance' => ($fixture['status'] ?? null) === 'Held' ? '0.00' : '2.00',
+                'verified_payment' => ($fixture['status'] ?? null) === 'Held' ? '0.00' : '2.00']];
         } elseif (str_contains($sql, 'COUNT(*) AS total FROM facility_owners')) {
             $this->assertScope($sql, $args, 0);
             $rows = [['total' => 0]];
         } elseif (str_contains($sql, 'AS today_count')) {
-            $this->assertScope($sql, $args, 5);
+            $this->assertScope($sql, $args, 4);
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
         } elseif (str_contains($sql, 'COUNT(DISTINCT r.player_id) AS players')) {
             $rows = [array_fill_keys(['total','players','active'],0)];
@@ -223,6 +237,15 @@ final class RouteFixtureDatabase
         } elseif ($sql === 'SELECT UTC_TIMESTAMP() AS now_utc') {
             $rows = [['now_utc' => $fixture['refund_now'] ?? '2026-12-09 08:14:59']];
         } elseif (preg_match('/^(INSERT|UPDATE) /', $sql)) {
+            if (str_starts_with($sql, 'UPDATE reservations r SET reservation_status = \'Cancelled\'')) {
+                $now = gmdate('Y-m-d H:i:s');
+                if ($args[8] <= $now || !in_array($args[6], ['Held', 'Confirmed', 'Checked In'], true)
+                    || ($args[6] === 'Checked In' && $args[7] > $now)
+                    || ($args[6] === 'Held' && ($fixture['expires'] ?? '') <= $now)) {
+                    $this->affected_rows = 0;
+                    return new FixtureRows([]);
+                }
+            }
             if (($fixture['cutoff_reached'] ?? false) && str_starts_with($sql, 'UPDATE reservations')) {
                 $this->affected_rows = 0;
                 return new FixtureRows([]);

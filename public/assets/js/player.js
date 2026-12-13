@@ -32,6 +32,7 @@ document.querySelectorAll('[data-player-action]').forEach(form => {
         if (!button || button.disabled) return;
         if (form.dataset.playerConfirm && !window.confirm(form.dataset.playerConfirm)) return;
         button.disabled = true;
+        button.classList.add('is-loading');
         try {
             const response = await fetch(form.getAttribute('action'), {
                 method: 'POST',
@@ -47,6 +48,7 @@ document.querySelectorAll('[data-player-action]').forEach(form => {
         } catch {
             showFeedback('The request could not be completed. Try again.', true);
         }
+        button.classList.remove('is-loading');
         button.disabled = form === holdForm && holdExpired();
     });
 });
@@ -152,6 +154,7 @@ if (paymentForm) {
         }
 
         payButton.disabled = true;
+        payButton.classList.add('is-loading');
         buttonLabel.textContent = wallet ? 'Opening ' + wallet + '…' : 'Processing…';
         paymentForm.setAttribute('aria-busy', 'true');
         let navigating = false;
@@ -199,6 +202,7 @@ if (paymentForm) {
         } finally {
             payButton.disabled = navigating || holdExpired();
             if (!navigating) {
+                payButton.classList.remove('is-loading');
                 buttonLabel.textContent = wallet ? 'Continue to ' + wallet : payLabel;
                 paymentForm.removeAttribute('aria-busy');
                 syncPaymentMethod();
@@ -210,7 +214,12 @@ if (paymentForm) {
 document.querySelector('[data-slot-form]')?.addEventListener('change', event => {
     if (!event.target.matches('[data-time]')) return;
     const summary = document.querySelector('[data-slot-summary]');
-    if (summary) summary.textContent = event.target.dataset.time;
+    if (summary) {
+        summary.textContent = event.target.dataset.time;
+        summary.classList.remove('is-updated');
+        void summary.offsetWidth;
+        summary.classList.add('is-updated');
+    }
 });
 
 document.querySelector('[data-copy]')?.addEventListener('click', async event => {

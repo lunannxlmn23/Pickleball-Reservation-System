@@ -739,10 +739,22 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         <form method="post" action="actions.php" data-player-action>
             <?php if ($bookingReady): ?>
                 <?php playerField('create_hold', (int) $selected['schedule_id'], 'schedule_id'); ?>
+                <?php if (!empty($data['disclosedRulesToken'])): ?>
+                    <input type="hidden" name="disclosed_rules_token" value="<?= playerEscape($data['disclosedRulesToken']) ?>">
+                <?php endif; ?>
             <?php endif; ?>
 
             <div class="pr-review-columns">
                 <div style="display:grid;gap:18px;">
+                    <?php if (!empty($selected['booking_rules'])): ?>
+                        <section class="pr-card pr-card-body">
+                            <h2 class="pr-card-title">Facility Rules</h2>
+                            <ul><?php foreach (explode("\n", $selected['booking_rules']) as $facilityRule): ?>
+                                <li><?= playerEscape($facilityRule) ?></li>
+                            <?php endforeach; ?></ul>
+                            <p class="pr-small">Documented in-slot violations of these rules can affect a refund. You can dispute the decision after the scheduled slot ends.</p>
+                        </section>
+                    <?php endif; ?>
                     <section class="pr-card pr-card-body" style="margin-bottom:0;">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
                             <h2 class="pr-card-title"><?= pr_icon('court') ?><span>Selected Court &amp; Slot</span></h2>
@@ -1039,7 +1051,7 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         $isDemoPaid = $booking['demo_paid_at'] !== null;
         $heroTitle = $isConfirmed ? 'Reservation Confirmed!' : ($isPending ? 'Reservation Submitted!' : 'Reservation Status');
         $heroSubtitle = $isDemoPaid
-            ? 'PayMongo verified your test deposit. No money was charged.'
+            ? ($isPending ? 'Your test deposit is awaiting Owner review before confirmation.' : 'PayMongo verified your test deposit. No money was charged.')
             : ($isConfirmed
             ? 'Your pickleball court reservation has been verified and confirmed.'
             : ($isPending ? 'Your payment receipt was submitted and is awaiting Owner verification before confirmation.' : 'Review the current status of your reservation below.'));
@@ -1233,6 +1245,30 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                     <dt>Hourly Rate</dt><dd class="pr-mono"><?= playerMoney($booking['agreed_amount']) ?></dd>
                     <dt>Deposit Snapshot</dt><dd class="pr-mono"><?= playerMoney($booking['deposit_amount_snapshot']) ?></dd>
                     <dt>Payment Status</dt><dd><?= playerEscape($booking['demo_paid_at'] !== null ? 'Deposit Paid (Test)' : ($booking['payment_status'] ?? 'No payment recorded')) ?></dd>
+                    <?php if (($booking['refund_due_amount'] ?? null) !== null): ?>
+                        <dt>Refund Due</dt><dd><?= playerMoney($booking['refund_due_amount']) ?></dd>
+                    <?php endif; ?>
+                    <?php if (($booking['refund_paid_amount'] ?? null) !== null): ?>
+                        <dt>Refund Recorded</dt><dd><?= playerMoney($booking['refund_paid_amount']) ?></dd>
+                    <?php elseif (!empty($booking['refund_done_at'])): ?>
+                        <dt>Refund</dt><dd>Recorded</dd>
+                    <?php endif; ?>
+                    <?php if (!empty($booking['check_out'])): ?>
+                        <dt>Checked Out (Manila)</dt><dd><?= playerEscape(playerLocal($booking['check_out'])->format('M j, Y, g:i A')) ?></dd>
+                    <?php endif; ?>
+                    <?php $cancellation = json_decode($booking['cancellation_details'] ?? '', true) ?: []; ?>
+                    <?php if ($booking['reservation_status'] === 'Cancelled' && isset(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category'] ?? ''])): ?>
+                        <dt>Cancellation Category</dt><dd><?= playerEscape(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category']]) ?></dd>
+                        <?php if (!empty($cancellation['misconduct_rule'])): ?>
+                            <dt>Disclosed Rule Cited</dt><dd><?= playerEscape($cancellation['misconduct_rule']) ?></dd>
+                        <?php endif; ?>
+                        <?php if (!empty($cancellation['refund_withheld'])): ?>
+                            <dt>Original Refund Decision</dt><dd>No new refund was recorded at cancellation.</dd>
+                        <?php endif; ?>
+                        <?php if ($cancellation['category'] === 'misconduct'): ?>
+                            <dt>Dispute Review</dt><dd>You can request Admin review after the scheduled slot ends, within your booking’s dispute window.</dd>
+                        <?php endif; ?>
+                    <?php endif; ?>
                     <?php foreach (['rejection_reason' => 'Rejection Reason', 'cancellation_reason' => 'Cancellation Reason', 'cancellation_policy_snapshot' => 'Booking Terms'] as $key => $label): ?>
                         <?php if (!empty($booking[$key])): ?>
                             <dt><?= $label ?></dt><dd><?= playerEscape($booking[$key]) ?></dd>
@@ -1301,7 +1337,9 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                             <?php endif; ?>
                         </div>
                     </div>
-                <?php elseif ($dispute && playerDisputeEligible($dispute['reservation_status'], (bool) $dispute['refund_required'] && $dispute['refund_done_at'] === null, $dispute['end_time'], (int) ($dispute['dispute_window_snapshot'] ?? 48), gmdate('Y-m-d H:i:s'))): ?>
+                <?php elseif ($dispute && playerDisputeEligible($dispute['reservation_status'], !empty($dispute['misconduct_cancellation'])
+                    || ((bool) $dispute['refund_required'] && $dispute['refund_done_at'] === null), $dispute['end_time'],
+                    (int) ($dispute['dispute_window_snapshot'] ?? 48), gmdate('Y-m-d H:i:s'), $dispute['no_show_confirmed_at'])): ?>
                     <details class="pr-details">
                         <summary class="pr-btn pr-btn--danger">
                             <?= pr_icon('alert-circle', 'pr-icon pr-icon--sm') ?>
