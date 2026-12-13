@@ -89,7 +89,8 @@ try {
         $facilities[$key] = insert($db, "INSERT INTO facilities (barangay_id, facility_name, facility_type, address, listing_status)
             VALUES (?, ?, 'Public', 'Synthetic address', 'Active')", [$barangay, "Synthetic $key"]);
         $db->execute_query('INSERT INTO facility_owners (facility_id, owner_id) VALUES (?, ?)', [$facilities[$key], $owners[$key]]);
-        $_POST = ['court_name' => "Court $key", 'hourly_rate' => '150.00'];
+        $_POST = ['court_name' => "Court $key", 'hourly_rate' => '150.00',
+            'barangay_id' => (string) $barangay, 'address' => "Court $key address"];
         ownerSaveCourt($db, $owners[$key], 'create_court', $facilities[$key]);
         $courts[$key] = (int) ownerCourts($db, $owners[$key], $facilities[$key])[0]['court_id'];
         expect(auditCount($db, $owners[$key], 'create_court', $courts[$key]) === 1, 'Court creation must be audited.');
@@ -109,13 +110,76 @@ try {
     expect(ownerCourts($db, $owner, $facility)[0]['deposit_percent'] === null, 'Clearing the deposit restores platform fallback.');
     $tomorrow = new DateTimeImmutable('tomorrow', new DateTimeZone('Asia/Manila'));
     $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    $db->savepoint('court_addresses');
+    $north = insert($db, 'INSERT INTO barangays (barangay_name) VALUES (?)', ["North $nonce"]);
+    $west = insert($db, 'INSERT INTO barangays (barangay_name) VALUES (?)', ["West $nonce"]);
+    $_POST = ['court_name' => 'North Court', 'hourly_rate' => '150.00', 'barangay_id' => '2147483647', 'address' => '12 North Road'];
+    denied(400, fn () => ownerSaveCourt($db, $owner, 'create_court', $facility));
+    $_POST['barangay_id'] = (string) $north;
+    $createdCourt = ownerSaveCourt($db, $owner, 'create_court', $facility);
+    $northCourt = (int) array_column(ownerCourts($db, $owner, $facility), null, 'court_name')['North Court']['court_id'];
+    expect($createdCourt['court'] === $northCourt && $createdCourt['facility'] === $facility
+        && !ownerRows($db, 'SELECT schedule_id FROM court_schedules WHERE court_id = ?', [$northCourt]),
+        'Court creation returns its schedule target and leaves its schedule empty.');
+    $_POST['court_name'] = 'Adjacent North Court';
+    $adjacent = ownerSaveCourt($db, $owner, 'create_court', $facility)['court'];
+    $db->execute_query("UPDATE courts SET created_at = '2026-01-01 00:00:00' WHERE court_id IN (?, ?)", [$northCourt, $adjacent]);
+    $db->execute_query("UPDATE courts SET created_at = '2026-02-01 00:00:00' WHERE court_id = ?", [$court]);
+    foreach ([1 => $court, 2 => $adjacent, 3 => $northCourt] as $page => $expected) {
+        $result = ownerCourtPage($db, $owner, $facility, 'Court', 'Active', 'Public', $page, 1);
+        expect($result['total'] === 3 && (int) $result['rows'][0]['court_id'] === $expected,
+            'Court pages sort by newest timestamp and highest court ID within the selected facility.');
+    }
+    expect(count(ownerCourts($db, $owner, $facility)) === 3, 'One listing supports courts in different barangays and courts sharing an address.');
+    [, $originalBooking] = fixtureBooking($db, $court, $player, $tomorrow->setTime(11, 0), 'Cancelled');
+    [, $earlierSlotBooking] = fixtureBooking($db, $northCourt, $player, $tomorrow->setTime(11, 0), 'Cancelled');
+    [, $northBooking] = fixtureBooking($db, $northCourt, $player, $tomorrow->setTime(12, 0), 'Confirmed');
+    $locationSchema = playerSchemaCapabilities($db);
+    $db->execute_query('UPDATE reservations SET created_at = ? WHERE reservation_id IN (?, ?)',
+        ['2025-01-02 00:00:00', $originalBooking, $earlierSlotBooking]);
+    $db->execute_query('UPDATE reservations SET created_at = ? WHERE reservation_id = ?', ['2025-01-01 00:00:00', $northBooking]);
+    foreach ([$earlierSlotBooking, $originalBooking, $northBooking] as $offset => $expectedBooking) {
+        $page = playerReservations($db, $player, $locationSchema, offset: $offset, limit: 1);
+        expect((int) $page[0]['reservation_id'] === $expectedBooking,
+            'Player bookings sort by booking creation date and descending ID before pagination.');
+    }
+    $northSlots = playerAvailableSlots($db, 'North Road', $tomorrow, $locationSchema, barangay: $north);
+    $originalSlots = playerAvailableSlots($db, '', $tomorrow, $locationSchema, barangay: $barangay);
+    expect(count($northSlots) === 1 && (int) $northSlots[0]['court_id'] === $northCourt && $northSlots[0]['address'] === '12 North Road'
+        && count($originalSlots) === 1 && (int) $originalSlots[0]['court_id'] === $court && $originalSlots[0]['address'] === 'Court a address',
+        'Player search filters by the physical court barangay and searches its street address.');
+    $_POST = ['court_name' => 'North Court', 'hourly_rate' => '150.00', 'court_status' => 'Active',
+        'barangay_id' => (string) $west, 'address' => '23 West Road'];
+    denied(404, fn () => ownerSaveCourt($db, $owners['b'], 'edit_court', $northCourt));
+    ownerSaveCourt($db, $owner, 'edit_court', $northCourt);
+    $booking = playerReservations($db, $player, $locationSchema, id: $northBooking)[0];
+    $courtLocations = array_column(ownerCourts($db, $owner, $facility), null, 'court_name');
+    expect((int) $booking['reservation_id'] === $northBooking && $booking['reservation_status'] === 'Confirmed'
+        && $booking['address'] === '23 West Road' && $booking['barangay_name'] === "West $nonce",
+        'Location edits keep the same booking and show the updated court address.');
+    expect($courtLocations['Court a']['address'] === 'Court a address' && $courtLocations['Adjacent North Court']['address'] === '12 North Road',
+        'A court location edit preserves other courts at the same listing.');
+    expect(!playerAvailableSlots($db, '', $tomorrow, $locationSchema, barangay: $north)
+        && count(playerAvailableSlots($db, '', $tomorrow, $locationSchema, barangay: $west)) === 1,
+        'Changing the court barangay updates the discovery filter.');
+    expect(count(ownerRows($db, 'SELECT message FROM notifications WHERE user_id = ? AND message LIKE ?',
+        [$player, '%location for reservation ' . $booking['booking_reference'] . ' changed%'])) === 1,
+        'The player with a confirmed future booking is notified of the location change.');
+    $_POST = ['facility_name' => 'Updated Venue', 'address' => '20 Facility Road', 'barangay_id' => (string) $north];
+    ownerSaveFacilityProfile($db, $owner, $facility);
+    $updatedFacility = array_column(ownerFacilities($db, $owner), null, 'facility_id')[$facility];
+    $bookingAfterFacilityEdit = playerReservations($db, $player, $locationSchema, id: $northBooking)[0];
+    expect((int) $updatedFacility['barangay_id'] === $north && $updatedFacility['address'] === '20 Facility Road'
+        && $bookingAfterFacilityEdit['address'] === '23 West Road' && $bookingAfterFacilityEdit['barangay_name'] === "West $nonce",
+        'Saving the facility profile updates its barangay while reservations keep the court location.');
+    $db->query('ROLLBACK TO SAVEPOINT court_addresses');
     [, $foreign] = fixtureBooking($db, $courts['b'], $player, $tomorrow->setTime(10, 0), 'Confirmed');
     foreach (['check_in', 'mark_completed', 'record_refund'] as $action) {
         denied(404, fn () => ownerReservationChange($db, $owner, $action, $foreign, 'Fixture note'));
         expect(auditCount($db, $owner, $action, $foreign) === 0, "Foreign $action must leave no audit.");
     }
-    denied(404, fn () => ownerSaveCourt($db, $owner, 'create_court', $facilities['b']));
     $_POST = ['court_name' => 'Unauthorized', 'hourly_rate' => '1', 'court_status' => 'Inactive'];
+    denied(404, fn () => ownerSaveCourt($db, $owner, 'create_court', $facilities['b']));
     denied(404, fn () => ownerSaveCourt($db, $owner, 'edit_court', $courts['b']));
     foreach (['save_weekly_hours', 'save_date_hours', 'remove_date_hours'] as $action) {
         denied(404, fn () => ownerSaveCalendar($db, $owner, $action, $courts['b']));

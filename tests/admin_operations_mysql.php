@@ -218,7 +218,7 @@ try {
     verify((int) $db->execute_query('SELECT barangay_id FROM facilities WHERE facility_id=?',
         [(int) $assigned[0]['facility_id']])->fetch_row()[0] === $barangay, 'Setup retains the Owner-selected barangay ID.');
     blocked(409, fn () => action($db, $admin, 'approve_application', $approval));
-    $repairFields = ['barangay_id' => $barangay, 'facility_type' => 'Private'];
+    $repairFields = ['barangay_id' => $barangay, 'facility_type' => 'Private', 'facility_address' => 'Verified Repair Venue'];
     blocked(409, fn () => action($db, $admin, 'repair_application_assignment', $approval + $repairFields + ['reason'=>'Already assigned']));
     verify(count(ownerCourts($db, $player2, (int) $assigned[0]['facility_id'])) === 1, 'New Owner can add a court before publishing.');
     $newFacility = (int) $assigned[0]['facility_id'];
@@ -264,7 +264,9 @@ try {
     $repair = ['id'=>$legacyApplication,'reason'=>'Verified orphaned approval'] + $repairFields;
     blocked(400, fn () => action($db, $admin, 'repair_application_assignment', array_replace($repair, ['reason' => ''])));
     action($db,$admin,'repair_application_assignment',$repair);
-    verify(count(ownerFacilities($db,$legacyOwner)) === 1,'Repair provisions a documented orphaned approval.');
+    $repaired = ownerFacilities($db,$legacyOwner);
+    verify(count($repaired) === 1 && $repaired[0]['address'] === 'Verified Repair Venue',
+        'Repair uses the verified venue address supplied by Admin.');
     blocked(409,fn()=>action($db,$admin,'repair_application_assignment',$repair));
 
     $db->execute_query("INSERT INTO users (fullname,username,email,password,role) VALUES (?,?,?,?,'owner')",
@@ -279,6 +281,10 @@ try {
     }
     $_POST = ['barangay_id'=>(string)$barangay,'facility_type'=>'Private','address'=>'Actual Test Address',
         'court_name'=>'First Test Court','hourly_rate'=>'240.00','deposit_percent'=>'25','court_status'=>'Active'];
+    $firstCourtInput = $_POST;
+    unset($_POST['address']);
+    blocked(400, fn()=>ownerCreateFirstCourt($db,$selfOwner));
+    $_POST = $firstCourtInput;
     $db->query('SAVEPOINT first_court_attempt');
     $_POST['deposit_percent'] = '99.5';
     blocked(400, fn()=>ownerCreateFirstCourt($db,$selfOwner));
@@ -290,7 +296,8 @@ try {
     $firstFacility = ownerFacilities($db,$selfOwner)[0];
     $firstCourt = ownerCourts($db,$selfOwner,$first['facility'])[0];
     verify($firstFacility['listing_status'] === 'Pending Approval' && $firstFacility['address'] === 'Actual Test Address'
-        && $firstCourt['court_name'] === 'First Test Court' && (int)$firstCourt['deposit_percent'] === 25,
+        && $firstCourt['court_name'] === 'First Test Court' && (int)$firstCourt['deposit_percent'] === 25
+        && (int)$firstCourt['barangay_id'] === $barangay && $firstCourt['address'] === 'Actual Test Address',
         'Self-service creates an active assignment, unpublished facility and first court together.');
     blocked(409, fn()=>ownerCreateFirstCourt($db,$selfOwner));
     blocked(409, fn()=>action($db,$admin,'repair_application_assignment',array_replace($repair,['id'=>$selfApplication])));

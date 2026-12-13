@@ -70,13 +70,15 @@ try {
         $db->execute_query("INSERT INTO owner_applications (user_id, application_status, reviewed_by, reviewed_at)
             VALUES (?, 'approved', ?, UTC_TIMESTAMP())", [$owner, $admin]);
         $db->query("INSERT INTO barangays (barangay_name) VALUES ('PickleReserve Synthetic District')");
+        $barangay = (int) $db->insert_id;
         $db->execute_query("INSERT INTO facilities (barangay_id, facility_name, facility_type, address, listing_status)
-            VALUES (?, 'PickleReserve Synthetic Facility', 'Private', 'Synthetic address', 'Active')", [(int) $db->insert_id]);
+            VALUES (?, 'PickleReserve Synthetic Facility', 'Private', 'Synthetic address', 'Active')", [$barangay]);
         $facility = (int) $db->insert_id;
         $db->execute_query('INSERT INTO facility_owners (facility_id, owner_id) VALUES (?, ?)', [$facility, $owner]);
         $courts = [];
         foreach (['Synthetic Court A', 'Synthetic Court B'] as $name) {
-            $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate) VALUES (?, ?, 100)', [$facility, $name]);
+            $db->execute_query("INSERT INTO courts (facility_id, court_name, hourly_rate, barangay_id, address)
+                VALUES (?, ?, 100, ?, 'Synthetic address')", [$facility, $name, $barangay]);
             $courts[] = (int) $db->insert_id;
         }
         foreach (['Held', 'Pending', 'Confirmed', 'Completed', 'No-Show'] as $i => $status) {

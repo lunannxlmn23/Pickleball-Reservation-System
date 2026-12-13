@@ -23,8 +23,9 @@ $escapeApplicationField = static fn (string $value): string => htmlspecialchars(
 </div>
 
 <label class="pr-field">
-    <span>Business or Facility Address</span>
+    <span>Owner Address</span>
     <textarea class="pr-textarea" name="business_address" required maxlength="500" placeholder="Street address, barangay, and municipality"><?= $escapeApplicationField($applicationFields['business_address'] ?? '') ?></textarea>
+    <small>For account verification. Enter each court’s public address separately when you add the court.</small>
 </label>
 
 <div class="pr-form-grid-2">

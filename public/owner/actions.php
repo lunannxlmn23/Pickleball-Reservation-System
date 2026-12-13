@@ -77,15 +77,15 @@ runAuthPost(static function (): void {
             'verify_full_payment' => ['reservation_id', 'payment_reference', 'collected_on_site'],
             'record_refund' => ['reservation_id', 'refund_reference'],
             'create_first_court' => ['barangay_id', 'address', 'facility_type', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
-            'create_court' => ['facility_id', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status'],
-            'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason', 'deposit_percent', 'remove_photo_ids'],
+            'create_court' => ['facility_id', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status', 'barangay_id', 'address'],
+            'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason', 'deposit_percent', 'remove_photo_ids', 'barangay_id', 'address'],
             'set_court_status' => ['court_id', 'court_status'],
             'save_weekly_hours' => ['court_id', 'weekly'],
             'save_date_hours' => ['court_id', 'local_date', 'opens', 'closes'],
             'remove_date_hours' => ['court_id', 'local_date'],
             'save_no_show_grace' => ['facility_id', 'grace_minutes'],
             'save_payment_instructions' => ['facility_id', 'instructions'],
-            'save_facility_profile' => ['facility_id','facility_name','address','contact_number','description','booking_rules'],
+            'save_facility_profile' => ['facility_id','facility_name','barangay_id','address','contact_number','description','booking_rules'],
             'publish_listing' => ['facility_id'],
             default => throw new OwnerError('This Owner action is unavailable.', 400),
         };
@@ -154,13 +154,20 @@ runAuthPost(static function (): void {
         unset($context['message']);
         $context['view'] = match ($action) {
             'record_refund' => 'refunds_due',
-            'create_first_court', 'create_court', 'edit_court', 'set_court_status' => 'courts',
+            'edit_court', 'set_court_status' => 'courts',
+            'create_first_court', 'create_court' => 'schedules',
             'save_no_show_grace', 'save_payment_instructions', 'save_facility_profile' => 'settings',
             'publish_listing' => 'settings',
             default => in_array('reservation_id', $fields, true) ? 'reservations' : 'schedules',
         };
+        if (in_array($action, ['create_first_court', 'create_court'], true)) {
+            $context['mode'] = 'add';
+        }
         if ($action === 'verify_full_payment') {
             $context['reservation'] = $id;
+        }
+        if ($action === 'save_facility_profile') {
+            $context['tab'] = 'facility';
         }
         $redirect = 'dashboard.php?' . http_build_query($context);
         if (!str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {

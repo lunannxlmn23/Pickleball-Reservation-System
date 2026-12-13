@@ -212,10 +212,6 @@ try {
         case 'platform_rules':
             $platformSettings = adminSettings($db);
             break;
-        case 'disputes':
-            $dispute = isset($_GET['dispute']) ? adminDisputes($db, adminId($_GET['dispute'])) : null;
-            $disputes = $dispute === null ? adminDisputes($db) : null;
-            break;
         case 'audit_log':
             $audit = adminAuditPage($db);
             break;
@@ -241,7 +237,6 @@ $adminMeta = [
     'listings' => ['Facility Listings', 'View facilities, change status, and manage owners.'],
     'users' => ['Users', 'View and manage player, owner, and admin accounts.'],
     'platform_rules' => ['Platform Rules', 'Set booking hold time, deposit limits, and grace periods.'],
-    'disputes' => ['Disputes', 'Review disputed reservation outcomes and refund decisions.'],
     'audit_log' => ['Audit Log', 'See a record of past admin and owner actions.'],
     'settings' => ['Settings', 'Update your name, email, and password.'],
     'reports' => ['Reviews & Reports', 'Check reported reviews and choose whether to hide or keep them.'],
@@ -262,7 +257,11 @@ if ($view === 'listings' && !empty($facility)) {
     <style>
         .admin-inline-form { display: inline-flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
         .admin-stack-form { display: grid; gap: 12px; }
-        .doc-link { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
+        .pr-application-documents { display: grid; gap: 6px; justify-items: start; }
+        .pr-document-viewer { width: min(880px, calc(100% - 24px)); }
+        .pr-document-preview { text-align: center; }
+        .pr-document-preview img { display: block; margin: auto; max-width: 100%; max-height: 64vh; object-fit: contain; }
+        .pr-document-preview iframe { display: block; width: 100%; height: 60vh; min-height: 220px; border: 1px solid var(--pr-border); border-radius: 8px; }
         .action-row { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
         .access-wrap { max-width: 480px; margin: 64px auto; padding: 0 16px; }
         .facility-review-bar { padding: 16px 22px; border-bottom: 1px solid var(--pr-border); background: var(--pr-surface-subtle); display: grid; gap: 12px; }
@@ -636,18 +635,21 @@ if ($view === 'listings' && !empty($facility)) {
                         <span class="pr-cell-sub pr-mono"><?= h($row['contact_number'] ?? '—') ?></span>
                     </td>
                     <td>
-                        <?php $docIds = array_filter(explode(',', (string) ($row['document_ids'] ?? ''))); ?>
-                        <?php if (!$docIds): ?>
+                        <?php $documents = json_decode($row['documents'] ?? '{}', true); ?>
+                        <?php if (!$documents): ?>
                             <span class="pr-muted">—</span>
                         <?php else: ?>
-                            <?php foreach ($docIds as $index => $documentId): ?>
-                                <div>
-                                    <a class="doc-link" href="application_document.php?id=<?= (int) $documentId ?>">
+                            <div class="pr-application-documents">
+                            <?php foreach (['business' => 'Business Document', 'facility' => 'Facility Document'] as $type => $label): ?>
+                                <?php if (empty($documents[$type])) continue; ?>
+                                    <a class="pr-btn pr-btn--secondary pr-btn--sm" href="application_document.php?id=<?= (int) $documents[$type] ?>"
+                                       data-view-application-document data-applicant="<?= h($row['fullname']) ?>" data-document-label="<?= h($label) ?>"
+                                       aria-label="<?= h('View ' . $label . ' for ' . $row['fullname']) ?>">
                                         <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
-                                        <span>Document <?= $index + 1 ?></span>
+                                        <span>View <?= h($label) ?></span>
                                     </a>
-                                </div>
                             <?php endforeach; ?>
+                            </div>
                         <?php endif; ?>
                     </td>
                     <td>
@@ -672,6 +674,25 @@ if ($view === 'listings' && !empty($facility)) {
                     </td>
                 <?php }, 'No Owner applications submitted.'); ?>
             </section>
+
+            <dialog id="application-document-viewer" class="pr-dialog pr-document-viewer" aria-labelledby="application-document-title" aria-describedby="application-document-applicant">
+                <div class="pr-dialog-head">
+                    <div>
+                        <h3 id="application-document-title">Application Document</h3>
+                        <p id="application-document-applicant" class="pr-small"></p>
+                    </div>
+                    <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close document viewer" autofocus><?= pr_icon('x', 'pr-icon pr-icon--sm') ?></button>
+                </div>
+                <div class="pr-dialog-body">
+                    <div class="pr-notice pr-notice--info" data-document-status role="status" aria-live="polite" hidden></div>
+                    <div class="pr-document-preview" data-document-preview></div>
+                </div>
+                <div class="pr-dialog-foot">
+                    <button type="button" class="pr-btn pr-btn--secondary" data-document-retry hidden>Retry</button>
+                    <button type="button" class="pr-btn pr-btn--secondary" data-dialog-close>Close</button>
+                    <a class="pr-btn pr-btn--primary" data-document-download hidden><?= pr_icon('download', 'pr-icon pr-icon--sm') ?> Download</a>
+                </div>
+            </dialog>
 
             <?php foreach ($appDialogs as $item): ?>
                 <?php $row = $item['row']; $appId = (int) $row['application_id']; ?>
@@ -878,61 +899,6 @@ if ($view === 'listings' && !empty($facility)) {
                 <?php endforeach; ?>
             <?php endif; ?>
 
-        <?php elseif ($view === 'disputes'): ?>
-            <section class="pr-card">
-                <?php if ($dispute === null): ?>
-                    <?php adminTable($disputes, ['Dispute', 'Player', 'Facility', 'Filed', 'Status'], $params, static function ($row) { ?>
-                        <td><a href="<?= h(adminUrl(['view' => 'disputes', 'dispute' => (int) $row['dispute_id']])) ?>">Review #<?= (int) $row['dispute_id'] ?></a></td>
-                        <td><?= h($row['fullname']) ?></td><td><?= h($row['facility_name']) ?></td>
-                        <td><?= h(adminDate($row['created_at'])) ?></td><td><?= h($row['decision'] ?? 'Open') ?></td>
-                    <?php }, 'No disputes filed.'); ?>
-                <?php else: ?>
-                    <?php $cancellation = json_decode($dispute['cancellation_details'] ?? '', true) ?: []; ?>
-                    <div class="pr-card-body">
-                        <a class="pr-back-link" href="<?= h(adminUrl(['view' => 'disputes'])) ?>">Back to disputes</a>
-                        <h2 class="pr-card-title">Dispute #<?= (int) $dispute['dispute_id'] ?> · <?= h($dispute['booking_reference']) ?></h2>
-                        <dl class="pr-dl">
-                            <dt>Player</dt><dd><?= h($dispute['fullname']) ?></dd>
-                            <dt>Facility and Court</dt><dd><?= h($dispute['facility_name'] . ' · ' . $dispute['court_name']) ?></dd>
-                            <dt>Scheduled Time</dt><dd><?= h(adminDate($dispute['start_time']) . ' – ' . adminDate($dispute['end_time'])) ?></dd>
-                            <dt>Attendance</dt><dd><?= h(adminDate($dispute['check_in']) . ' / ' . adminDate($dispute['check_out'])) ?></dd>
-                            <dt>Outcome</dt><dd><?= h($dispute['reservation_status'] . ' · ' . adminDate($dispute['result_time']) . ' · ' . ($dispute['result_actor'] ?? 'System')) ?></dd>
-                            <dt>Player’s Explanation</dt><dd><?= h($dispute['reason']) ?></dd>
-                            <?php if ($dispute['cancellation_reason'] !== null): ?>
-                                <dt>Cancellation Reason</dt><dd><?= h($dispute['cancellation_reason']) ?></dd>
-                            <?php endif; ?>
-                            <?php if (isset(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category'] ?? ''])): ?>
-                                <dt>Cancellation Category</dt><dd><?= h(RESERVATION_CANCELLATION_CATEGORIES[$cancellation['category']]) ?></dd>
-                            <?php endif; ?>
-                            <?php if (!empty($cancellation['misconduct_rule'])): ?>
-                                <dt>Disclosed Rule Cited</dt><dd><?= h($cancellation['misconduct_rule']) ?></dd>
-                            <?php endif; ?>
-                            <?php if (!empty($cancellation['refund_withheld'])): ?>
-                                <dt>Original Refund Decision</dt><dd>No new refund was recorded at cancellation.</dd>
-                            <?php endif; ?>
-                            <dt>Recorded Payment</dt><dd><?= h($dispute['amount'] === null ? 'No payment recorded' : 'PHP ' . $dispute['amount'] . ' · ' . $dispute['payment_status']) ?></dd>
-                            <?php if ($dispute['decision'] !== null): ?>
-                                <dt>Decision</dt><dd><?= h(ucfirst(str_replace('_', ' ', $dispute['decision'])) . ' · ' . $dispute['decision_reason']) ?></dd>
-                            <?php endif; ?>
-                        </dl>
-                        <div class="pr-step-actions">
-                            <?php if ($dispute['evidence_key']): ?><a class="pr-btn pr-btn--secondary" href="dispute_file.php?kind=evidence&amp;id=<?= (int) $dispute['dispute_id'] ?>">View Player Evidence</a><?php endif; ?>
-                            <?php if ($dispute['has_receipt']): ?><a class="pr-btn pr-btn--secondary" href="dispute_file.php?kind=receipt&amp;id=<?= (int) $dispute['dispute_id'] ?>">View Payment Evidence</a><?php endif; ?>
-                        </div>
-                        <?php if ($dispute['decision'] === null): ?>
-                            <?php adminForm('decide_dispute', (int) $dispute['dispute_id'], 'pr-form-stack', 'Record this dispute decision?'); ?>
-                                <label class="pr-field"><span>Decision</span><select class="pr-select" name="decision" required>
-                                    <option value="">Choose a decision</option><option value="uphold">Uphold</option>
-                                    <option value="require_refund">Require Outstanding Refund</option>
-                                    <?php if ($dispute['reservation_status'] === 'No-Show'): ?><option value="overturn_no_show">Overturn No-Show</option><?php endif; ?>
-                                </select></label>
-                                <?php adminReason('Explain the decision'); ?>
-                                <button class="pr-btn pr-btn--primary" type="submit">Record Decision</button>
-                            </form>
-                        <?php endif; ?>
-                    </div>
-                <?php endif; ?>
-            </section>
         <?php elseif ($view === 'platform_rules'): ?>
             <section class="pr-card pr-form-card" style="max-width:860px;">
                 <div class="pr-card-head">
@@ -1125,6 +1091,9 @@ if ($view === 'listings' && !empty($facility)) {
             }
         });
     </script>
+<?php endif; ?>
+<?php if ($view === 'applications' && $account !== null): ?>
+    <script src="../assets/js/admin_application_documents.js" defer></script>
 <?php endif; ?>
 </body>
 </html>

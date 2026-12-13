@@ -141,9 +141,9 @@ try {
             $slotsByDay = [];
             foreach ($slots as $slot) $slotsByDay[playerLocal($slot['start_time'])->format('Y-m-d')][] = $slot;
             $photoCol = playerHasColumn($schema, 'courts', 'photo_path') ? 'c.photo_path' : 'NULL';
-            $courtRow = $slots[0] ?? $db->execute_query("SELECT c.court_id,c.court_name,c.hourly_rate,$photoCol AS photo_path,f.facility_name,f.address,f.facility_type,f.description,b.barangay_name
-                FROM courts c JOIN facilities f ON f.facility_id=c.facility_id JOIN barangays b ON b.barangay_id=f.barangay_id
-                WHERE c.court_id=? AND c.court_status='Active'
+            $courtRow = $slots[0] ?? $db->execute_query("SELECT c.court_id,c.court_name,c.hourly_rate,$photoCol AS photo_path,f.facility_name,c.address,f.facility_type,f.description,b.barangay_name
+                FROM courts c JOIN facilities f ON f.facility_id=c.facility_id JOIN barangays b ON b.barangay_id=c.barangay_id
+                WHERE c.court_id=? AND c.court_status='Active' AND CHAR_LENGTH(TRIM(c.address)) > 0
                 AND f.listing_status='Active' AND EXISTS (SELECT 1 FROM facility_owners a
                 WHERE a.facility_id=f.facility_id AND a.assignment_status='Active')",[$court])->fetch_assoc();
             if (!$courtRow) throw new PlayerError('Court not available.',404);

@@ -41,7 +41,8 @@ function playerCreateHold(mysqli $db, int $player, int $scheduleId, string $disc
         throw new PlayerError('Review the current facility rules before reserving this slot.', 409);
     }
     $depositColumn = playerHasColumn($schema, 'courts', 'deposit_percent') ? 'deposit_percent' : 'NULL';
-    $court = $db->execute_query("SELECT hourly_rate, $depositColumn AS deposit_percent, court_status FROM courts WHERE court_id = ? AND facility_id = ? FOR UPDATE",
+    $court = $db->execute_query("SELECT hourly_rate, $depositColumn AS deposit_percent, court_status FROM courts
+        WHERE court_id = ? AND facility_id = ? AND barangay_id IS NOT NULL AND CHAR_LENGTH(TRIM(address)) > 0 FOR UPDATE",
         [$courtId, $facilityId])->fetch_assoc();
     $calendar = playerCalendarCondition($schema);
     $schedule = $db->execute_query("SELECT s.start_time, s.end_time, s.schedule_status FROM court_schedules s
@@ -161,7 +162,8 @@ function playerSubmitReceipt(mysqli $db, int $player, int $reservationId, string
         throw new PlayerError('Player access is required.', 403);
     }
     $reservation = $db->execute_query("SELECT r.reservation_id, r.reservation_status, r.hold_expires_at,
-            r.deposit_amount_snapshot, r.booking_reference, p.payment_id, p.payment_status, p.receipt_path, c.facility_id
+            r.deposit_amount_snapshot, r.booking_reference, p.payment_id, p.payment_status, p.receipt_path, c.facility_id,
+            c.barangay_id, c.address
         FROM reservations r JOIN court_schedules s ON s.schedule_id=r.schedule_id JOIN courts c ON c.court_id=s.court_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         WHERE r.reservation_id = ? AND r.player_id = ? FOR UPDATE OF r", [$reservationId, $player])->fetch_assoc();
@@ -171,6 +173,9 @@ function playerSubmitReceipt(mysqli $db, int $player, int $reservationId, string
     if ($reservation['reservation_status'] !== 'Held'
         || $reservation['hold_expires_at'] === null || $reservation['hold_expires_at'] <= gmdate('Y-m-d H:i:s')) {
         throw new PlayerError('This unpaid hold has expired. Choose an available time again.', 409);
+    }
+    if ($reservation['barangay_id'] === null || trim((string) $reservation['address']) === '') {
+        throw new PlayerError('The court address is unavailable. Contact the facility before paying.', 409);
     }
     if (playerHasColumn(playerSchemaCapabilities($db), 'paymongo_demo_checkouts', 'checkout_id')
         && $db->execute_query('SELECT 1 FROM paymongo_demo_checkouts WHERE reservation_id=?', [$reservationId])->fetch_assoc()) {

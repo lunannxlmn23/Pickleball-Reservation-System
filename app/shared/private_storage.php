@@ -24,6 +24,13 @@ function privatePathOutsideWebRoot(string $path): bool
 function privateStorageRoot(): string
 {
     $configured = getenv('PICKLERESERVE_PRIVATE_STORAGE');
+    // Direct Windows development launches use the same per-user folder as serve.cmd.
+    if ((!is_string($configured) || trim($configured) === '') && PHP_SAPI === 'cli-server' && PHP_OS_FAMILY === 'Windows') {
+        $localAppData = getenv('LOCALAPPDATA');
+        if (is_string($localAppData) && trim($localAppData) !== '') {
+            $configured = $localAppData . DIRECTORY_SEPARATOR . 'PickleReserve' . DIRECTORY_SEPARATOR . 'PrivateUploads';
+        }
+    }
     if (!is_string($configured) || trim($configured) === '') {
         throw new PrivateStorageError('Private file storage is not configured.', 503, 'storage_unconfigured');
     }

@@ -85,7 +85,7 @@ function ownerAccount(mysqli $db, int $ownerId, bool $lock = false): array
 function ownerFacilities(mysqli $db, int $ownerId): array
 {
     return ownerRows($db, "SELECT f.facility_id, f.facility_name, f.facility_type, f.address, f.listing_status, f.no_show_grace_minutes,
-        b.barangay_name, f.contact_number, f.description
+        f.barangay_id, b.barangay_name, f.contact_number, f.description
         FROM facility_owners a JOIN facilities f ON f.facility_id = a.facility_id
         JOIN barangays b ON b.barangay_id = f.barangay_id
         WHERE a.owner_id = ? AND a.assignment_status = 'Active'
@@ -149,8 +149,10 @@ function ownerCourtPhotosByCourt(mysqli $db, array $courtIds): array
 function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
 {
     $photoCol = ownerHasCourtPhotoColumn($db) ? 'c.photo_path' : 'NULL AS photo_path';
-    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status, c.deposit_percent, $photoCol
+    return ownerRows($db, "SELECT c.court_id, c.court_name, c.hourly_rate, c.court_status, c.deposit_percent, c.barangay_id,
+        c.address, b.barangay_name, $photoCol
         FROM facility_owners a JOIN courts c ON c.facility_id = a.facility_id
+        LEFT JOIN barangays b ON b.barangay_id = c.barangay_id
         WHERE a.owner_id = ? AND a.facility_id = ? AND a.assignment_status = 'Active'
         ORDER BY c.court_name, c.court_id", [$ownerId, $facilityId]);
 }
@@ -158,11 +160,11 @@ function ownerCourts(mysqli $db, int $ownerId, int $facilityId): array
 function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, string $status, string $type, int $page, int $size = 20): array
 {
     $from = "FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id
-        JOIN facilities f ON f.facility_id=a.facility_id JOIN barangays b ON b.barangay_id=f.barangay_id
+        JOIN facilities f ON f.facility_id=a.facility_id LEFT JOIN barangays b ON b.barangay_id=c.barangay_id
         WHERE a.owner_id=? AND a.facility_id=? AND a.assignment_status='Active'";
     $values = [$owner,$facility];
     if ($search !== '') {
-        $from .= ' AND (LOCATE(?,c.court_name)>0 OR LOCATE(?,f.address)>0 OR LOCATE(?,b.barangay_name)>0)';
+        $from .= ' AND (LOCATE(?,c.court_name)>0 OR LOCATE(?,c.address)>0 OR LOCATE(?,b.barangay_name)>0)';
         array_push($values,$search,$search,$search);
     }
     if ($status !== '') {
@@ -174,8 +176,8 @@ function ownerCourtPage(mysqli $db, int $owner, int $facility, string $search, s
         $values[] = $type;
     }
     $photoCol = ownerHasCourtPhotoColumn($db) ? 'c.photo_path' : 'NULL AS photo_path';
-    return ownerPage($db,$from,"c.court_id,c.court_name,c.court_status,c.hourly_rate,c.deposit_percent,$photoCol",
-        'c.court_name,c.court_id',$values,$page,$size);
+    return ownerPage($db,$from,"c.court_id,c.court_name,c.court_status,c.hourly_rate,c.deposit_percent,c.barangay_id,c.address,b.barangay_name,$photoCol",
+        'c.created_at DESC, c.court_id DESC',$values,$page,$size);
 }
 
 function ownerPage(mysqli $db, string $from, string $select, string $order, array $params, int $requested, int $size = 20): array

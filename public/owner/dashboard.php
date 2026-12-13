@@ -226,9 +226,11 @@ try {
     $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
     if (array_diff(array_keys($_GET), ['view', 'facility', 'court', 'date', 'schedule_page', 'reservation_page', 'reservation_status',
-        'search', 'status', 'from', 'to', 'page', 'type', 'rating', 'reservation', 'mode'])) {
+        'search', 'status', 'from', 'to', 'page', 'type', 'rating', 'reservation', 'mode', 'tab'])
+        || (array_key_exists('tab', $_GET) && ($view !== 'settings' || $_GET['tab'] !== 'facility'))) {
         throw new OwnerError('This dashboard does not recognize that request.', 400);
     }
+    $showFacilitySettings = ($_GET['tab'] ?? null) === 'facility';
     $modeInput = $_GET['mode'] ?? '';
     if (!is_string($modeInput)) {
         throw new OwnerError('This dashboard does not recognize that request.', 400);
@@ -286,7 +288,7 @@ try {
     }
     $facility = $selected === null ? reset($facilities) : $facilities[$selected];
     $setupApplication = null;
-    $setupBarangays = [];
+    $courtBarangays = $view === 'courts' ? barangayOptions($db) : [];
     if (!$facility) {
         $setupApplication = ownerFirstFacilityApplication($db, $ownerId);
         if ($view === 'dashboard') {
@@ -297,7 +299,6 @@ try {
         }
         if ($view === 'courts' && $setupApplication !== null) {
             $depositBounds = ownerDepositBounds($db);
-            $setupBarangays = barangayOptions($db);
         }
         if ($view === 'courts' && $mode === 'edit') {
             throw new OwnerError('Court not available.', 404);
@@ -410,7 +411,7 @@ if ($view === 'courts' && $mode === 'add') {
     $pageTitle = 'Edit Court';
     $pageSub = 'Update court details, pricing, deposit rules, or status.';
 } elseif ($view === 'schedules' && $mode === 'add') {
-    $pageTitle = 'Configure Schedule';
+    $pageTitle = isset($courts[$calendarCourt]) ? 'Schedule for ' . $courts[$calendarCourt]['court_name'] : 'Configure Schedule';
     $pageSub = 'Set weekly operating hours, special dates, or full-day closures.';
 }
 ?>
@@ -566,7 +567,7 @@ if ($view === 'courts' && $mode === 'add') {
                             </div>
                         </div>
                         <div class="pr-card-body">
-                            <?php ownerCourtForm(0, $depositBounds, null, null, '?view=courts', $setupApplication, $setupBarangays); ?>
+                            <?php ownerCourtForm(0, $depositBounds, null, null, '?view=courts', $setupApplication, $courtBarangays); ?>
                         </div>
                     </section>
                 <?php elseif ($view === 'courts'): ?>
@@ -605,7 +606,7 @@ if ($view === 'courts' && $mode === 'add') {
                                 </button>
                             </div>
                             <div class="pr-dialog-body">
-                                <?php ownerCourtForm(0, $depositBounds, null, null, null, $setupApplication, $setupBarangays, true); ?>
+                                <?php ownerCourtForm(0, $depositBounds, null, null, null, $setupApplication, $courtBarangays, true); ?>
                             </div>
                         </dialog>
                     <?php endif; ?>
@@ -831,7 +832,7 @@ if ($view === 'courts' && $mode === 'add') {
                             </div>
                         </div>
                         <div class="pr-card-body">
-                            <?php ownerCourtForm($facilityId, $depositBounds, null, $facility, '?view=courts&facility=' . $facilityId); ?>
+                            <?php ownerCourtForm($facilityId, $depositBounds, null, $facility, '?view=courts&facility=' . $facilityId, null, $courtBarangays); ?>
                         </div>
                     </section>
 
@@ -857,7 +858,7 @@ if ($view === 'courts' && $mode === 'add') {
                             </span>
                         </div>
                         <div class="pr-card-body">
-                            <?php ownerCourtForm($facilityId, $depositBounds, $courts[$selectedCourt], $facility, '?view=courts&facility=' . $facilityId, null, [], false, $courtPhotosByCourt[$selectedCourt] ?? []); ?>
+                            <?php ownerCourtForm($facilityId, $depositBounds, $courts[$selectedCourt], $facility, '?view=courts&facility=' . $facilityId, null, $courtBarangays, false, $courtPhotosByCourt[$selectedCourt] ?? []); ?>
                         </div>
                     </section>
 
@@ -969,7 +970,8 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <td>
                                                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                                                         <span class="pr-tag"><?= ownerEscape($facility['facility_type']) ?></span>
-                                                        <span class="pr-small"><?= ownerEscape($facility['address']) ?></span>
+                                                        <span class="pr-small"><?= ownerEscape(!empty($court['barangay_name']) && !empty($court['address'])
+                                                            ? $court['barangay_name'] . ' · ' . $court['address'] : 'Add court location') ?></span>
                                                     </div>
                                                 </td>
                                                 <td>
@@ -1021,7 +1023,7 @@ if ($view === 'courts' && $mode === 'add') {
                                     <div class="pr-dialog-head">
                                         <div>
                                             <h3 id="<?= ownerEscape($cDialogId) ?>-title"><?= ownerEscape($court['court_name']) ?></h3>
-                                            <p class="pr-small" style="margin-top:2px;"><?= ownerEscape($facility['address']) ?> · <?= ownerEscape($facility['facility_type']) ?> Facility</p>
+                                            <p class="pr-small" style="margin-top:2px;"><?= ownerEscape($facility['facility_name']) ?> · <?= ownerEscape($facility['facility_type']) ?> Facility</p>
                                         </div>
                                         <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog">
                                             <?= pr_icon('x', 'pr-icon pr-icon--sm') ?>
@@ -1066,7 +1068,8 @@ if ($view === 'courts' && $mode === 'add') {
                                                 <span class="pr-modal-box-title">Court Info</span>
                                                 <div class="pr-kv"><span>Status</span><span class="pr-badge <?= ownerBadgeClass((string) $court['court_status']) ?> pr-badge--dot"><?= ownerEscape($court['court_status']) ?></span></div>
                                                 <div class="pr-kv"><span>Duration</span><strong>1 Hour (Fixed)</strong></div>
-                                                <div class="pr-kv"><span>Address</span><strong><?= ownerEscape($facility['address']) ?></strong></div>
+                                                <div class="pr-kv"><span>Court Location</span><strong><?= ownerEscape(!empty($court['barangay_name']) && !empty($court['address'])
+                                                    ? $court['barangay_name'] . ' · ' . $court['address'] : 'Add court location') ?></strong></div>
                                             </div>
                                             <div class="pr-modal-box">
                                                 <span class="pr-modal-box-title">Pricing</span>
@@ -1099,7 +1102,7 @@ if ($view === 'courts' && $mode === 'add') {
                                         </button>
                                     </div>
                                     <div class="pr-dialog-body">
-                                        <?php ownerCourtForm($facilityId, $depositBounds, $court, $facility, null, null, [], true, $courtPhotosByCourt[$cId] ?? []); ?>
+                                        <?php ownerCourtForm($facilityId, $depositBounds, $court, $facility, null, null, $courtBarangays, true, $courtPhotosByCourt[$cId] ?? []); ?>
                                     </div>
                                 </dialog>
                             <?php endforeach; ?>
@@ -1114,14 +1117,17 @@ if ($view === 'courts' && $mode === 'add') {
                             </button>
                         </div>
                         <div class="pr-dialog-body">
-                            <?php ownerCourtForm($facilityId, $depositBounds, null, $facility, null, null, [], true); ?>
+                            <?php ownerCourtForm($facilityId, $depositBounds, null, $facility, null, null, $courtBarangays, true); ?>
                         </div>
                     </dialog>
 
                 <?php elseif ($view === 'schedules' && $mode === 'add'): ?>
-                    <div class="pr-back-bar">
-                        <a class="pr-back-link" href="?<?= ownerEscape(http_build_query(array_filter(['view' => 'schedules', 'facility' => $facilityId, 'court' => $selectedCourt]))) ?>">
+                    <div class="pr-back-bar" style="display:flex;gap:16px;flex-wrap:wrap;">
+                        <a class="pr-back-link" href="?view=courts&amp;facility=<?= $facilityId ?>">
                             <?= pr_icon('arrow-left', 'pr-icon pr-icon--sm') ?>
+                            <span>Back to Courts</span>
+                        </a>
+                        <a class="pr-back-link" href="?<?= ownerEscape(http_build_query(array_filter(['view' => 'schedules', 'facility' => $facilityId, 'court' => $selectedCourt]))) ?>">
                             <span>Back to Schedules</span>
                         </a>
                     </div>
@@ -1912,11 +1918,11 @@ if ($view === 'courts' && $mode === 'add') {
                     <div data-settings-studio>
                         <div class="pr-settings-bar">
                             <div class="pr-tabs" role="tablist" aria-label="Settings sections">
-                                <button type="button" class="pr-tab" role="tab" id="stab-account" aria-selected="true" aria-controls="spanel-account" data-settings-tab="spanel-account">
+                                <button type="button" class="pr-tab" role="tab" id="stab-account" aria-selected="<?= $showFacilitySettings ? 'false' : 'true' ?>" aria-controls="spanel-account" data-settings-tab="spanel-account">
                                     <?= pr_icon('user', 'pr-icon pr-icon--sm') ?>
                                     <span>Account</span>
                                 </button>
-                                <button type="button" class="pr-tab" role="tab" id="stab-facility" aria-selected="false" aria-controls="spanel-facility" data-settings-tab="spanel-facility">
+                                <button type="button" class="pr-tab" role="tab" id="stab-facility" aria-selected="<?= $showFacilitySettings ? 'true' : 'false' ?>" aria-controls="spanel-facility" data-settings-tab="spanel-facility">
                                     <?= pr_icon('building', 'pr-icon pr-icon--sm') ?>
                                     <span>Facility &amp; Listing</span>
                                 </button>
@@ -1928,24 +1934,24 @@ if ($view === 'courts' && $mode === 'add') {
                         </div>
 
                         <!-- Tab Panel 1: Account -->
-                        <div id="spanel-account" class="pr-tab-panel" role="tabpanel" aria-labelledby="stab-account">
+                        <div id="spanel-account" class="pr-tab-panel" role="tabpanel" aria-labelledby="stab-account"<?= $showFacilitySettings ? ' hidden' : '' ?>>
                             <?php ownerAccountSettingsGrid($profile, $_SESSION['csrf_token']); ?>
                         </div>
 
                         <!-- Tab Panel 2: Facility & Listing -->
-                        <div id="spanel-facility" class="pr-tab-panel" role="tabpanel" aria-labelledby="stab-facility" hidden>
+                        <div id="spanel-facility" class="pr-tab-panel" role="tabpanel" aria-labelledby="stab-facility"<?= $showFacilitySettings ? '' : ' hidden' ?>>
                         <div class="pr-settings-grid">
                             <section class="pr-card" aria-labelledby="facility-info-heading">
                                 <div class="pr-card-head">
                                     <div>
                                         <h2 id="facility-info-heading" class="pr-card-title"><?= pr_icon('building') ?><span>Facility Information</span></h2>
-                                        <p class="pr-small" style="margin-top:2px;">Update public contact details and facility description.</p>
+                                        <p class="pr-small" style="margin-top:2px;">Update the facility location, contact details, and description.</p>
                                     </div>
                                     <span class="pr-tag"><?= ownerEscape($facility['facility_type']) ?></span>
                                 </div>
                                 <div class="pr-card-body">
                                     <?php if ($canManage): ?>
-                                        <form method="post" action="actions.php" class="pr-form-stack" data-owner-action>
+                                        <form method="post" action="actions.php" class="pr-form-stack" data-owner-action data-facility-barangays="barangays.php">
                                             <?php ownerActionFields('save_facility_profile', 'facility_id', $facilityId); ?>
                                             <?php ownerFormFeedback(); ?>
                                             <div class="pr-form-grid-2">
@@ -1958,10 +1964,21 @@ if ($view === 'courts' && $mode === 'add') {
                                                     <input class="pr-input" name="contact_number" maxlength="20" placeholder="e.g. +63 917 000 0000" value="<?= ownerEscape($facility['contact_number'] ?? '') ?>">
                                                 </label>
                                             </div>
-                                            <label class="pr-field">
-                                                <span>Address</span>
-                                                <input class="pr-input" name="address" maxlength="500" required value="<?= ownerEscape($facility['address'] ?? '') ?>">
-                                            </label>
+                                            <div class="pr-form-grid-2">
+                                                <label class="pr-field">
+                                                    <span>Barangay (Sogod)</span>
+                                                    <select class="pr-select" name="barangay_id" required>
+                                                        <option value="<?= (int) $facility['barangay_id'] ?>" selected><?= ownerEscape($facility['barangay_name']) ?></option>
+                                                    </select>
+                                                </label>
+                                                <label class="pr-field">
+                                                    <span>Street or Facility Address</span>
+                                                    <input class="pr-input" name="address" maxlength="500" placeholder="Street, building, or landmark" required value="<?= ownerEscape($facility['address'] ?? '') ?>">
+                                                </label>
+                                            </div>
+                                            <p class="pr-field-help" data-barangay-status role="status" hidden></p>
+                                            <button class="pr-btn pr-btn--secondary pr-btn--sm" type="button" data-barangay-retry style="justify-self:start;" hidden>Retry barangays</button>
+                                            <p class="pr-field-help">Use Edit Court to update the address shown in Player search and bookings.</p>
                                             <label class="pr-field">
                                                 <span>Description</span>
                                                 <textarea class="pr-textarea" name="description" maxlength="2000" placeholder="Describe your facility, parking, lighting, or arrival notes…"><?= ownerEscape($facility['description'] ?? '') ?></textarea>
@@ -1980,6 +1997,7 @@ if ($view === 'courts' && $mode === 'add') {
                                     <?php else: ?>
                                         <div class="pr-modal-box">
                                             <div class="pr-kv"><span>Facility Name</span><strong><?= ownerEscape($facility['facility_name']) ?></strong></div>
+                                            <div class="pr-kv"><span>Barangay</span><strong><?= ownerEscape($facility['barangay_name']) ?></strong></div>
                                             <div class="pr-kv"><span>Address</span><strong><?= ownerEscape($facility['address']) ?></strong></div>
                                             <div class="pr-kv"><span>Contact</span><strong><?= ownerEscape(($facility['contact_number'] ?? '') !== '' ? $facility['contact_number'] : 'Not provided') ?></strong></div>
                                             <div class="pr-kv"><span>Description</span><strong><?= ownerEscape(($facility['description'] ?? '') !== '' ? $facility['description'] : 'None') ?></strong></div>
@@ -2010,7 +2028,7 @@ if ($view === 'courts' && $mode === 'add') {
                                         </li>
                                         <li class="<?= $hasAddress ? 'is-done' : 'is-missing' ?>">
                                             <?= pr_icon($hasAddress ? 'check-circle' : 'alert-circle', 'pr-icon pr-icon--sm') ?>
-                                            <span>Address on record</span>
+                                            <span>Facility address on record</span>
                                         </li>
                                         <li class="<?= $hasActiveCourt ? 'is-done' : 'is-missing' ?>">
                                             <?= pr_icon($hasActiveCourt ? 'check-circle' : 'alert-circle', 'pr-icon pr-icon--sm') ?>
@@ -3079,10 +3097,14 @@ if ($view === 'courts' && $mode === 'add') {
                 });
             });
 
-            try {
-                const savedTab = window.sessionStorage.getItem(storageKey);
-                if (savedTab) activateSettingsTab(savedTab, false);
-            } catch {}
+            if (new URLSearchParams(window.location.search).get('tab') === 'facility') {
+                activateSettingsTab('spanel-facility');
+            } else {
+                try {
+                    const savedTab = window.sessionStorage.getItem(storageKey);
+                    if (savedTab) activateSettingsTab(savedTab, false);
+                } catch {}
+            }
         }
 
         // Court quick availability switch (set_court_status)
@@ -3100,6 +3122,9 @@ if ($view === 'courts' && $mode === 'add') {
         }
     })();
 </script>
+<?php if ($view === 'settings' && $facility && $canManage): ?>
+    <script src="../assets/js/owner_facility_location.js" defer></script>
+<?php endif; ?>
 <?php endif; ?>
 </body>
 </html>

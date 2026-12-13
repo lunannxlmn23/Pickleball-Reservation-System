@@ -33,6 +33,8 @@ Point the web server at the project's **`public/` directory**. On Windows, run `
 
 Open [PickleReserve](http://localhost:8000/) or [sign in](http://localhost:8000/login.php). Use the launcher each time you start the local server. It serves `public/`, checks that PHP can load Fileinfo before starting, and configures the upload limits and private storage used by payment receipts, owner applications, and dispute evidence. If port 8000 already has a development server or the site reports that Fileinfo is disabled, stop that server and restart it with `serve.cmd`.
 
+On Windows, the PHP development server defaults to `%LOCALAPPDATA%\PickleReserve\PrivateUploads`. `PICKLERESERVE_PRIVATE_STORAGE` overrides that folder and is required for other web runtimes. For an existing deployment, point it at the original private upload folder and enable PHP Fileinfo. The database stores file references, so restoring a database also requires preserving or restoring its private uploads.
+
 Existing page and form URLs, including `/admin/dashboard.php`, `/owner/application.php`, and `/player/dashboard.php`, use the same paths. Only static asset URLs have moved. For an isolated review, copy both `public/` and `app/` and supply disposable connection settings in `config/database.php`.
 
 For localhost links, use the URL path relative to the document root. Open `/login.php` or `/player/dashboard.php?view=book`. The `public/` prefix is a filesystem location. Dashboard views use query parameters after the PHP filename.
@@ -44,6 +46,12 @@ Apply the [PayMongo checkout migration](database/migrations/20261209_paymongo_de
 For a hosted app, set `PAYMONGO_RETURN_BASE_URL` to its public HTTPS base URL. For payment verification if a player closes the page, register `/paymongo_webhook.php` on the app's public HTTPS address in PayMongo Test Mode for `payment.paid` and set `PAYMONGO_WEBHOOK_SECRET` to the endpoint's signing secret. The hold-expiry job closes abandoned payment requests when it runs.
 
 Apply the [player refund request migration](database/migrations/20261209_player_refund_requests.sql) to enable **Request Refund** on eligible paid bookings. Players who have not checked in can request a refund until 15 minutes after the scheduled start. The request cancels the reservation and notifies the facility. Test refunds appear on the booking without creating a real refund obligation.
+
+### Court locations
+
+Apply the [court locations migration](database/migrations/20261213_court_locations.sql) before deploying court-based discovery. Owners set the Sogod barangay and street address under **Courts → Add Court** or **Edit Court**. Players search by these court locations and see the address before checkout. Courts at the same facility can have different addresses.
+
+The migration copies existing venue addresses when they can be distinguished from Owner registration addresses. Courts with unresolved locations remain in the Owner dashboard for review and stay out of new Player booking results until an Owner adds their location. Updating an address keeps existing reservations attached to the court and notifies Players with upcoming bookings.
 
 ### Reservation lifecycle
 
