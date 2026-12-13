@@ -93,7 +93,7 @@ $helpers = ['app/admin/admin_data.php', 'app/admin/reviews.php', 'app/owner/owne
     'app/owner/settings.php', 'app/owner/reporting.php', 'app/views/owner/financial_report.php',
     'app/owner/schedule_calendar.php', 'app/owner/court_operations.php', 'app/owner/reservation_operations.php', 'app/views/owner/controls.php',
     'app/player/disputes.php', 'app/player/account.php', 'app/player/paymongo_demo.php', 'app/views/player/dashboard.php', 'app/admin/operations.php', 'app/views/admin/operations.php'];
-$files = [...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
+$files = ['index.php', ...array_map(static fn (string $route): string => 'public/' . $route, array_keys($routes)),
     ...$helpers, 'app/shared/auth.php', 'app/shared/notifications.php', 'app/shared/payment_receipt.php',
     'app/shared/refund_policy.php', 'app/shared/reservation_lifecycle.php', 'public/notification_read.php',
     'app/views/shared/dashboard_layout.php', 'app/views/shared/icons.php', 'app/shared/request_limits.php',
