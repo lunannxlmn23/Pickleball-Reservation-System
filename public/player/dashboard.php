@@ -253,8 +253,11 @@ try {
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Player Dashboard | PickleReserve</title>
     <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <?php if ($signedIn): ?>
+        <link rel="stylesheet" href="../assets/css/dashboard-workspace.css?v=2">
+    <?php endif; ?>
 </head>
-<body class="pr-app">
+<body class="pr-app<?= $signedIn ? ' pr-workspace' : '' ?>">
 <?php dashboardLayoutStart('player',$view ?? '',$signedIn,[],$_SESSION['fullname'] ?? null,$notifications ?? null,$applicationLabel ?? null); ?>
 <div class="pr-wrap pr-player">
     <?php if ($error !== null): ?>

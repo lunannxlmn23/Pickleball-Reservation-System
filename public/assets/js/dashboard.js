@@ -2,24 +2,63 @@
     const drawer = document.querySelector('.pr-drawer-toggle');
     const shell = drawer?.closest('.pr-dashboard-shell');
     const backdrop = shell?.querySelector('[data-drawer-backdrop]');
+    const workspace = document.body.classList.contains('pr-workspace');
 
     if (shell && drawer) {
-        const setMenu = (open) => {
+        const sidebar = document.getElementById(drawer.getAttribute('aria-controls'));
+        const content = shell.querySelector('.pr-shell-body');
+        const desktop = window.matchMedia('(min-width: 1024px)');
+        const setMenu = (open, restoreFocus = false) => {
             shell.classList.toggle('drawer-open', open);
             drawer.setAttribute('aria-expanded', String(open));
+            if (workspace) {
+                if (content) content.inert = open;
+                if (open) {
+                    requestAnimationFrame(() => {
+                        if (drawer.getAttribute('aria-expanded') !== 'true') return;
+                        const activeLink = sidebar?.querySelector('[aria-current="page"]') ?? sidebar?.querySelector('a');
+                        activeLink?.focus({ preventScroll: true });
+                    });
+                } else if (restoreFocus) {
+                    drawer.focus();
+                }
+            }
         };
 
         drawer.addEventListener('click', () => {
             setMenu(drawer.getAttribute('aria-expanded') !== 'true');
         });
 
-        backdrop?.addEventListener('click', () => setMenu(false));
+        backdrop?.addEventListener('click', () => setMenu(false, true));
+        if (workspace) {
+            desktop.addEventListener('change', ({ matches }) => {
+                if (matches) setMenu(false);
+                else if (sidebar?.contains(document.activeElement)) drawer.focus();
+            });
+        }
 
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && drawer.getAttribute('aria-expanded') === 'true') {
                 setMenu(false);
                 drawer.focus();
             }
+        });
+    }
+
+    if (workspace) {
+        const localTables = document.querySelectorAll('.pr-table-wrap');
+        const refreshTable = (wrapper) => {
+            if (wrapper.scrollWidth > wrapper.clientWidth) wrapper.tabIndex = 0;
+            else wrapper.removeAttribute('tabindex');
+        };
+        const tableObserver = new ResizeObserver((entries) => {
+            entries.forEach(({ target }) => refreshTable(target.closest('.pr-table-wrap')));
+        });
+        localTables.forEach((wrapper) => {
+            const table = wrapper.querySelector('table');
+            if (!table) return;
+            tableObserver.observe(wrapper);
+            tableObserver.observe(table);
         });
     }
 

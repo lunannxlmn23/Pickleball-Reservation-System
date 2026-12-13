@@ -1,0 +1,532 @@
+/* Presentation layer for the authenticated role dashboards. */
+.pr-workspace {
+    --pr-muted: var(--pr-ink-secondary);
+}
+
+.pr-dashboard-shell .admin-main {
+    padding-block-start: clamp(20px, 3vw, 38px);
+}
+
+.pr-dashboard-shell .pr-dashboard-topbar {
+    border-color: var(--pr-border-strong);
+}
+
+.pr-dashboard-shell .sidebar-nav a.active::after {
+    display: none;
+}
+
+.pr-dashboard-shell .sidebar-nav a.active {
+    box-shadow: inset 0 0 0 1px var(--pr-sidebar-active);
+}
+
+.pr-dashboard-shell .sidebar :focus-visible {
+    outline-color: var(--pr-sidebar-accent);
+}
+
+.pr-dashboard-shell .pr-topbar-title {
+    font-size: clamp(17px, 1.6vw, 22px);
+}
+
+.pr-dashboard-shell .pr-topbar-sub {
+    color: var(--pr-ink-secondary);
+}
+
+.pr-dashboard-shell .pr-player-tabs {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.pr-dashboard-shell .pr-player-tabs a[aria-current="page"] {
+    color: var(--pr-forest);
+    background: var(--pr-green-soft);
+    box-shadow: inset 0 -2px var(--pr-forest);
+}
+
+.pr-dashboard-shell .pr-card,
+.pr-dashboard-shell .pr-filter-bar {
+    border-color: var(--pr-border-strong);
+    box-shadow: none;
+}
+
+.pr-dashboard-shell .pr-card:hover,
+.pr-dashboard-shell .pr-court-card:hover {
+    box-shadow: none;
+}
+
+.pr-dashboard-shell .pr-card,
+.pr-dashboard-shell .pr-page-head,
+.pr-dashboard-shell .pr-filter-bar,
+.pr-dashboard-shell .pr-facility-banner,
+.pr-dashboard-shell .pr-metrics > .pr-metric-card,
+.pr-dashboard-shell .pr-today-courts-grid > .pr-court-card {
+    animation: none;
+}
+
+.pr-dashboard-shell .pr-card-head {
+    gap: 10px 18px;
+}
+
+.pr-dashboard-shell .pr-card-title {
+    line-height: 1.25;
+    letter-spacing: -0.025em;
+}
+
+.pr-dashboard-shell .pr-count-pill,
+.pr-dashboard-shell .pr-badge {
+    border-radius: var(--pr-radius-sm);
+}
+
+.pr-dashboard-shell .pr-table th {
+    background: var(--pr-surface-subtle);
+    color: var(--pr-ink-secondary);
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.pr-dashboard-shell .pr-table :is(th, td) {
+    border-color: var(--pr-border);
+}
+
+.pr-dashboard-shell .pr-table td {
+    overflow-wrap: break-word;
+}
+
+.pr-dashboard-shell .pr-table .pr-action-icon {
+    min-width: 36px;
+    min-height: 36px;
+}
+
+.pr-dashboard-shell .pr-table-wrap:focus-visible {
+    outline-offset: -2px;
+}
+
+.pr-dashboard-shell .pr-filter-bar {
+    background: var(--pr-surface-hover);
+}
+
+.pr-dashboard-shell .pr-form-stack {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.pr-dashboard-shell .pr-form-stack :is(.pr-field, .pr-upload-zone, .pr-input, .pr-select) {
+    min-width: 0;
+}
+
+.pr-dashboard-shell .pr-form-actions {
+    flex-wrap: wrap;
+}
+
+.pr-dashboard-shell .pr-notice > :not(.pr-icon) {
+    min-width: 0;
+}
+
+.pr-workspace-heading {
+    margin-block-end: 16px;
+}
+
+.pr-workspace-heading .pr-page-title {
+    font-size: clamp(26px, 3vw, 36px);
+    font-weight: 700;
+}
+
+.pr-dashboard-shell .pr-workspace-focus {
+    border-color: var(--pr-border-strong);
+}
+
+.pr-workspace-focus > .pr-card-head {
+    background: var(--pr-green-soft);
+    border-radius: var(--pr-radius-lg) var(--pr-radius-lg) 0 0;
+}
+
+.pr-workspace-focus > .pr-card-head .pr-card-title {
+    color: var(--pr-forest);
+    font-size: clamp(18px, 2.1vw, 23px);
+}
+
+.pr-workspace-focus .pr-card-head .pr-small {
+    margin-top: 3px;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-metrics.pr-workspace-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin-block: 20px 24px;
+    border: 1px solid var(--pr-border-strong);
+    border-radius: var(--pr-radius-lg);
+    background: var(--pr-surface);
+}
+
+.pr-workspace-metrics > .pr-metric-card {
+    min-width: 0;
+    min-height: 0;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 14px clamp(12px, 2vw, 22px);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+}
+
+.pr-workspace-metrics > .pr-metric-card + .pr-metric-card {
+    border-inline-start: 1px solid var(--pr-border);
+}
+
+.pr-workspace-metrics .pr-metric-label {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.pr-workspace-metrics .pr-metric-value {
+    color: var(--pr-forest);
+    font-size: clamp(18px, 2.25vw, 28px);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.pr-workspace-metrics .pr-metric-sub {
+    color: var(--pr-ink-secondary);
+}
+
+.pr-workspace-facility .pr-facility-banner-title {
+    overflow-wrap: anywhere;
+}
+
+.pr-workspace-facility .pr-facility-banner-meta {
+    color: var(--pr-ink-secondary);
+}
+
+.pr-workspace-row-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.25;
+    color: var(--pr-forest);
+    text-underline-offset: 3px;
+}
+
+.pr-workspace-row-link:hover,
+.pr-workspace-row-link:focus-visible {
+    text-decoration: underline;
+}
+
+.pr-workspace-recent > .pr-empty {
+    align-items: flex-start;
+    padding: 16px 22px;
+    text-align: left;
+}
+
+.pr-workspace-recent > .pr-empty .pr-empty-icon {
+    display: none;
+}
+
+.pr-discovery-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 10px 28px;
+    padding: clamp(20px, 4vw, 42px);
+    border: 1px solid var(--pr-border-strong);
+    border-radius: var(--pr-radius-lg);
+    background: var(--pr-green-soft);
+    margin-bottom: 14px;
+}
+
+.pr-discovery-heading .pr-page-title {
+    color: var(--pr-forest);
+    font-size: clamp(29px, 4.5vw, 54px);
+    font-weight: 700;
+}
+
+.pr-discovery-heading .pr-discovery-results {
+    margin: 0;
+    color: var(--pr-ink-secondary);
+}
+
+.pr-discovery-heading .pr-discovery-results strong {
+    color: var(--pr-forest);
+}
+
+.pr-dashboard-shell .pr-discovery-filters {
+    margin-bottom: 22px;
+    background: var(--pr-surface);
+}
+
+.pr-dashboard-shell .pr-discovery-empty .pr-empty {
+    align-items: flex-start;
+    padding: 20px;
+    text-align: start;
+}
+
+.pr-dashboard-shell .pr-discovery-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+.pr-dashboard-shell .pr-discovery-grid > .pr-discovery-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 28%);
+    grid-template-rows: 1fr auto;
+    gap: 12px 20px;
+    align-items: stretch;
+    padding: 14px;
+    border-color: var(--pr-border-strong);
+    box-shadow: none;
+}
+
+.pr-discovery-grid .pr-court-main {
+    grid-template-columns: minmax(140px, 36%) minmax(0, 1fr);
+    gap: clamp(12px, 2vw, 24px);
+}
+
+.pr-discovery-grid :is(.pr-court-thumb, .pr-carousel--card) {
+    width: 100%;
+    min-width: 0;
+    aspect-ratio: 16 / 10;
+}
+
+.pr-discovery-grid .pr-court-title-row h3 {
+    flex-basis: 100%;
+    font-size: clamp(18px, 2vw, 25px);
+    line-height: 1.15;
+}
+
+.pr-discovery-grid .pr-court-loc {
+    align-items: flex-start;
+}
+
+.pr-discovery-grid .pr-court-loc .pr-icon {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.pr-discovery-grid .pr-discovery-card-meta {
+    padding: 8px 0 0;
+}
+
+.pr-discovery-booking {
+    display: grid;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-content: center;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--pr-radius-md);
+    background: var(--pr-surface-subtle);
+}
+
+.pr-discovery-fare {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+}
+
+.pr-discovery-booking .pr-discovery-schedule {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+@media (max-width: 700px) {
+    .pr-dashboard-shell .pr-discovery-grid > .pr-discovery-card,
+    .pr-discovery-grid .pr-court-main {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pr-discovery-booking {
+        grid-area: auto;
+    }
+
+    .pr-discovery-heading {
+        align-items: start;
+        flex-direction: column;
+    }
+
+    .pr-dashboard-shell .pr-discovery-filters {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 12px;
+        margin-bottom: 14px;
+    }
+
+    .pr-dashboard-shell .pr-discovery-filters .pr-field {
+        min-width: 0;
+    }
+
+    .pr-discovery-filters :is(.pr-field--grow, .pr-btn) {
+        grid-column: 1 / -1;
+    }
+
+    .pr-discovery-grid :is(.pr-court-thumb, .pr-carousel--card) {
+        aspect-ratio: 2.35 / 1;
+    }
+}
+
+.pr-dashboard-shell .pr-today-courts-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+
+.pr-dashboard-shell .pr-today-court-card {
+    border-color: var(--pr-border-strong);
+    box-shadow: none;
+}
+
+.pr-today-court-info :is(h3, .pr-small) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.pr-dashboard-shell .pr-today-court-card .pr-discovery-times a {
+    min-height: 44px;
+}
+
+.pr-dashboard-shell .pr-court-showcase-highlights {
+    background: var(--pr-green-soft);
+    border-color: var(--pr-border-strong);
+}
+
+.pr-dashboard-shell :is(.pr-carousel-btn, .pr-carousel-counter, .pr-carousel-dots) {
+    backdrop-filter: none;
+}
+
+.pr-dashboard-shell .pr-slot-tile {
+    box-shadow: none;
+}
+
+.pr-dashboard-shell .pr-slot-tile:focus-within {
+    outline: 2px solid var(--pr-forest);
+    outline-offset: 2px;
+}
+
+.pr-dashboard-shell .pr-book-steps .pr-step-num {
+    border-radius: var(--pr-radius-sm);
+}
+
+.pr-dashboard-shell .pr-checkout-summary {
+    align-self: start;
+}
+
+.pr-dashboard-shell .pr-checkout-summary .pr-breakdown-total {
+    color: var(--pr-forest);
+    background: var(--pr-green-soft);
+    padding: 12px;
+    margin-top: 4px;
+}
+
+.pr-dashboard-shell .pr-calendar a,
+.pr-dashboard-shell .pr-slot-tile {
+    min-height: 44px;
+}
+
+@media (max-width: 1023px) {
+    .pr-dashboard-shell > .sidebar {
+        visibility: hidden;
+        transition: transform var(--pr-dur-overlay) var(--pr-ease-out), visibility var(--pr-dur-overlay);
+    }
+
+    .pr-dashboard-shell.drawer-open > .sidebar {
+        visibility: visible;
+        transition-property: transform;
+    }
+}
+
+@media (max-width: 767px) {
+    .pr-dashboard-shell .pr-card-head .pr-btn,
+    .pr-dashboard-shell .pr-facility-tab,
+    .pr-dashboard-shell .pr-table .pr-action-icon {
+        min-height: 44px;
+    }
+
+    .pr-dashboard-shell .pr-table .pr-action-icon {
+        min-width: 44px;
+    }
+
+    .pr-dashboard-shell .pr-topbar-heading,
+    .pr-dashboard-shell .pr-topbar-title {
+        white-space: normal;
+    }
+}
+
+@media (max-width: 600px) {
+    .pr-dashboard-shell .pr-book-steps {
+        gap: 8px 14px;
+    }
+
+    .pr-dashboard-shell .pr-book-steps li + li::before {
+        display: none;
+    }
+
+    .pr-dashboard-shell .pr-checkout-columns .pr-form-actions > .pr-btn {
+        width: 100%;
+    }
+
+    .pr-workspace-reservations thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .pr-workspace-reservations,
+    .pr-workspace-reservations tbody {
+        display: block;
+    }
+
+    .pr-workspace-reservations tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 12px;
+        padding: 14px 16px;
+    }
+
+    .pr-workspace-reservations tbody tr + tr {
+        border-block-start: 1px solid var(--pr-border);
+    }
+
+    .pr-dashboard-shell .pr-workspace-reservations td {
+        display: block;
+        padding: 0;
+        border: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .pr-workspace-reservations td:first-child {
+        grid-column: 1 / -1;
+    }
+
+    .pr-workspace-reservations td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 2px;
+        color: var(--pr-ink-secondary);
+        font: 600 12px var(--pr-font-sans);
+    }
+
+    .pr-metrics.pr-workspace-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pr-workspace-metrics > .pr-metric-card:nth-child(odd) {
+        border-inline-start: 0;
+    }
+
+    .pr-workspace-metrics > .pr-metric-card:nth-child(n+3) {
+        border-block-start: 1px solid var(--pr-border);
+    }
+
+    .pr-dashboard-shell .pr-workspace-focus > .pr-card-head > .pr-btn {
+        width: 100%;
+    }
+}

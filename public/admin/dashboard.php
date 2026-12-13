@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../app/admin/operations.php';
 requireRouteRole('admin', __FILE__);
 require_once __DIR__ . '/../../app/views/shared/dashboard_layout.php';
+require_once __DIR__ . '/../../app/views/admin/operations.php';
 
 header('Cache-Control: no-store');
 
@@ -171,7 +172,9 @@ $today = adminToday();
 $account = null;
 $error = null;
 $search = '';
-$facility = null;
+$notifications = null;
+$latestReports = null;
+$facilityDetail = null;
 
 try {
     $adminId = adminSessionId();
@@ -203,10 +206,12 @@ try {
             $facilities = adminFacilities($db);
             if (isset($_GET['facility'])) {
                 $facilityId = adminId($_GET['facility']);
-                $facility = adminFacility($db, $facilityId);
+                $facilityDetail = [
+                    'facility' => adminFacility($db, $facilityId),
+                    'permissions' => adminPermissions($db, $facilityId),
+                    'assignments' => adminAssignments($db, $facilityId),
+                ];
                 $params['facility'] = $facilityId;
-                $permissions = adminPermissions($db, $facilityId);
-                $assignments = adminAssignments($db, $facilityId);
             }
             break;
         case 'platform_rules':
@@ -242,8 +247,8 @@ $adminMeta = [
     'reports' => ['Reviews & Reports', 'Check reported reviews and choose whether to hide or keep them.'],
 ];
 [$pageTitle, $pageSub] = $adminMeta[$view] ?? ['Admin Dashboard', 'Manage platform activity'];
-if ($view === 'listings' && !empty($facility)) {
-    $pageTitle = (string) $facility['facility_name'];
+if ($facilityDetail !== null) {
+    $pageTitle = (string) $facilityDetail['facility']['facility_name'];
     $pageSub = 'Manage status, permits, and owners for this facility.';
 }
 ?>
@@ -254,6 +259,9 @@ if ($view === 'listings' && !empty($facility)) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= h($pageTitle) ?> | PickleReserve</title>
     <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <?php if ($account !== null): ?>
+        <link rel="stylesheet" href="../assets/css/dashboard-workspace.css?v=2">
+    <?php endif; ?>
     <style>
         .admin-inline-form { display: inline-flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
         .admin-stack-form { display: grid; gap: 12px; }
@@ -266,6 +274,7 @@ if ($view === 'listings' && !empty($facility)) {
         .access-wrap { max-width: 480px; margin: 64px auto; padding: 0 16px; }
         .facility-review-bar { padding: 16px 22px; border-bottom: 1px solid var(--pr-border); background: var(--pr-surface-subtle); display: grid; gap: 12px; }
         .admin-dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+        .admin-dashboard-grid > .pr-card { margin-bottom: 0; }
         .audit-details-list { display: flex; flex-direction: column; gap: 4px; line-height: 1.45; }
         .audit-detail-item { color: var(--pr-text-2, var(--pr-muted)); }
         .audit-detail-label { font-weight: 600; color: var(--pr-text); }
@@ -273,8 +282,8 @@ if ($view === 'listings' && !empty($facility)) {
         @media (max-width: 1024px) { .admin-dashboard-grid { grid-template-columns: 1fr; } }
     </style>
 </head>
-<body class="pr-app">
-<?php if (!$account): ?>
+<body class="pr-app<?= $account !== null ? ' pr-workspace' : '' ?>">
+<?php if ($account === null): ?>
     <main class="access-wrap">
         <div class="pr-notice pr-notice--error" role="alert">
             <?= pr_icon('alert-circle') ?>
@@ -285,7 +294,10 @@ if ($view === 'listings' && !empty($facility)) {
         </div>
     </main>
 <?php else: ?>
-    <?php dashboardLayoutStart('admin', $view, true, [], $account['fullname'] ?? null, $notifications ?? null, null, 'dashboard.php', $pageTitle, $pageSub); ?>
+    <?php
+    $adminId = (int) $account['id'];
+    dashboardLayoutStart('admin', $view, true, [], $account['fullname'] ?? null, $notifications, null, 'dashboard.php', $pageTitle, $pageSub);
+    ?>
     <div class="pr-wrap" id="dashboardContent">
 
         <div id="adminFeedback" class="pr-notice pr-notice--info" role="status" hidden>
@@ -293,67 +305,22 @@ if ($view === 'listings' && !empty($facility)) {
             <span data-feedback-text></span>
         </div>
 
-        <?php if ($error): ?>
+        <?php if ($error !== null): ?>
             <div class="pr-notice pr-notice--error" role="alert">
                 <?= pr_icon('alert-circle') ?>
                 <span><?= h($error) ?></span>
             </div>
 
-        <?php elseif ($view === 'dashboard'): ?>
-            <section class="pr-metrics" aria-label="Platform governance overview" style="margin-top:-6px;">
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Registered Players</span>
-                        <span class="pr-metric-icon"><?= pr_icon('users') ?></span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= number_format((int) $overview['players']) ?></p>
-                        <p class="pr-metric-sub"><?= number_format((int) $metrics['users']) ?> total platform accounts</p>
-                    </div>
-                </article>
-
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Pending Applications</span>
-                        <span class="pr-metric-icon"><?= pr_icon('briefcase') ?></span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= number_format((int) $overview['pending']) ?></p>
-                        <p class="pr-metric-sub">Awaiting document verification</p>
-                    </div>
-                </article>
-
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Published Facilities</span>
-                        <span class="pr-metric-icon"><?= pr_icon('building') ?></span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= number_format((int) $overview['live']) ?></p>
-                        <p class="pr-metric-sub"><?= number_format((int) $metrics['active_courts']) ?> active courts platform-wide</p>
-                    </div>
-                </article>
-
-                <article class="pr-metric-card pr-metric-card--highlight">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Reviews &amp; Reports</span>
-                        <span class="pr-metric-icon"><?= pr_icon('chart') ?></span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= $overview['reports'] === null ? 'Unavailable' : number_format((int) $overview['reports']) ?></p>
-                        <p class="pr-metric-sub">Open reports awaiting moderation</p>
-                    </div>
-                </article>
-            </section>
+        <?php elseif ($view === 'dashboard' && isset($metrics, $overview, $latestApplications)): ?>
 
             <div class="admin-dashboard-grid">
-                <section class="pr-card" style="margin-bottom:0;">
+                <section class="pr-card pr-workspace-focus">
                     <div class="pr-card-head">
                         <div style="display:flex;align-items:center;gap:10px;">
                             <h2 class="pr-card-title">Pending Applications</h2>
                             <span class="pr-count-pill"><?= count($latestApplications) ?></span>
                         </div>
-                        <a class="pr-btn pr-btn--secondary pr-btn--sm" href="<?= h(adminUrl(['view' => 'applications'])) ?>">
+                        <a class="pr-btn pr-btn--primary pr-btn--sm" href="<?= h(adminUrl(['view' => 'applications'])) ?>">
                             <span>View All</span>
                             <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
                         </a>
@@ -384,8 +351,8 @@ if ($view === 'listings' && !empty($facility)) {
                                             </td>
                                             <td><?= h($row['business_name'] ?? '—') ?></td>
                                             <td style="text-align:right;">
-                                                <a class="pr-action-icon pr-action-icon--view" href="?view=applications&amp;application=<?= (int) $row['application_id'] ?>" title="Review application" aria-label="Review application for <?= h($row['fullname']) ?>">
-                                                    <?= pr_icon('eye') ?>
+                                                <a class="pr-workspace-row-link" href="?view=applications&amp;application=<?= (int) $row['application_id'] ?>" aria-label="Review application for <?= h($row['fullname']) ?>">
+                                                    Review application
                                                 </a>
                                             </td>
                                         </tr>
@@ -396,7 +363,7 @@ if ($view === 'listings' && !empty($facility)) {
                     <?php endif; ?>
                 </section>
 
-                <section class="pr-card" style="margin-bottom:0;">
+                <section class="pr-card">
                     <div class="pr-card-head">
                         <div style="display:flex;align-items:center;gap:10px;">
                             <h2 class="pr-card-title">Reviews &amp; Reports</h2>
@@ -436,8 +403,8 @@ if ($view === 'listings' && !empty($facility)) {
                                                 <span class="pr-cell-sub"><?= h(mb_strimwidth((string) $row['reason'], 0, 60, '…')) ?></span>
                                             </td>
                                             <td style="text-align:right;">
-                                                <a class="pr-action-icon pr-action-icon--view" href="<?= h(adminUrl(['view' => 'reports', 'status' => 'open'])) ?>" title="Inspect review report" aria-label="Inspect review report #<?= (int) $row['report_id'] ?>">
-                                                    <?= pr_icon('eye') ?>
+                                                <a class="pr-workspace-row-link" href="<?= h(adminUrl(['view' => 'reports', 'status' => 'open'])) ?>" aria-label="Inspect review report #<?= (int) $row['report_id'] ?>">
+                                                    Inspect report
                                                 </a>
                                             </td>
                                         </tr>
@@ -449,7 +416,49 @@ if ($view === 'listings' && !empty($facility)) {
                 </section>
             </div>
 
-        <?php elseif ($view === 'users'): ?>
+            <section class="pr-metrics pr-workspace-metrics" aria-label="Platform governance overview">
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Registered Players</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= number_format((int) $overview['players']) ?></p>
+                        <p class="pr-metric-sub"><?= number_format((int) $metrics['users']) ?> total platform accounts</p>
+                    </div>
+                </article>
+
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Pending Applications</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= number_format((int) $overview['pending']) ?></p>
+                        <p class="pr-metric-sub">Awaiting document verification</p>
+                    </div>
+                </article>
+
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Published Facilities</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= number_format((int) $overview['live']) ?></p>
+                        <p class="pr-metric-sub"><?= number_format((int) $metrics['active_courts']) ?> active courts platform-wide</p>
+                    </div>
+                </article>
+
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Reviews &amp; Reports</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= $overview['reports'] === null ? 'Unavailable' : number_format((int) $overview['reports']) ?></p>
+                        <p class="pr-metric-sub">Open reports awaiting moderation</p>
+                    </div>
+                </article>
+            </section>
+
+        <?php elseif ($view === 'users' && isset($users)): ?>
             <?php
             $activeUserStatus = adminFilter('account_status');
             $activeUserRole = adminFilter('role');
@@ -567,7 +576,7 @@ if ($view === 'listings' && !empty($facility)) {
                 <?php endif; ?>
             <?php endforeach; ?>
 
-        <?php elseif ($view === 'applications'): ?>
+        <?php elseif ($view === 'applications' && isset($applications)): ?>
             <?php
             $activeAppStatus = adminFilter('status');
             $hasAppFilters = adminFilter('search') !== '' || $activeAppStatus !== '' || adminFilter('from') !== '' || adminFilter('to') !== '';
@@ -719,8 +728,8 @@ if ($view === 'listings' && !empty($facility)) {
                 </dialog>
             <?php endforeach; ?>
 
-        <?php elseif ($view === 'listings'): ?>
-            <?php if (!$facility): ?>
+        <?php elseif ($view === 'listings' && isset($facilities)): ?>
+            <?php if ($facilityDetail === null): ?>
                 <section class="pr-card">
                     <div class="pr-card-head">
                         <div style="display:flex;align-items:center;gap:10px;">
@@ -753,6 +762,8 @@ if ($view === 'listings' && !empty($facility)) {
                 </section>
             <?php else: ?>
                 <?php
+                ['facility' => $facility, 'assignments' => $assignments, 'permissions' => $permissions] = $facilityDetail;
+                $facilityId = (int) $facility['facility_id'];
                 $assignmentDialogs = [];
                 $canModerate = in_array($facility['listing_status'], ['Active', 'Suspended', 'Rejected'], true);
                 $isSuspend = $facility['listing_status'] === 'Active';
@@ -832,12 +843,14 @@ if ($view === 'listings' && !empty($facility)) {
                             <span class="pr-count-pill"><?= number_format((int) $permissions['total']) ?> Total</span>
                         </div>
                     </div>
-                    <?php adminTable($permissions, ['Permit Type', 'Status', 'Valid Until', 'Document', 'Verified At'], $params, static function ($row) use ($today) { ?>
+                    <?php adminTable($permissions, ['Permit Type', 'Status', 'Valid Until', 'Document', 'Verified At'], $params, static function ($row) use ($today) {
+                        $validUntil = $row['valid_until'] ?? null;
+                        ?>
                         <td><strong><?= h($row['permission_type']) ?></strong></td>
                         <td><?= adminBadge($row['permission_status']) ?></td>
                         <td class="pr-mono">
-                            <?= h($row['valid_until'] ?? 'Not set') ?>
-                            <?php if ($row['valid_until'] && $row['valid_until'] < $today): ?>
+                            <?= h($validUntil ?? 'Not set') ?>
+                            <?php if ($validUntil !== null && $validUntil !== '' && $validUntil < $today): ?>
                                 <span style="color:var(--pr-danger-text);font-weight:600;"> (Expired)</span>
                             <?php endif; ?>
                         </td>
@@ -899,7 +912,7 @@ if ($view === 'listings' && !empty($facility)) {
                 <?php endforeach; ?>
             <?php endif; ?>
 
-        <?php elseif ($view === 'platform_rules'): ?>
+        <?php elseif ($view === 'platform_rules' && isset($platformSettings)): ?>
             <section class="pr-card pr-form-card" style="max-width:860px;">
                 <div class="pr-card-head">
                     <div>
@@ -979,8 +992,14 @@ if ($view === 'listings' && !empty($facility)) {
                 </div>
             </section>
 
-        <?php elseif (in_array($view, ['audit_log', 'settings', 'reports'], true)): ?>
-            <?php require __DIR__ . '/../../app/views/admin/operations.php'; ?>
+        <?php elseif ($view === 'audit_log' && isset($audit)): ?>
+            <?php renderAdminAuditLog($audit, $params); ?>
+
+        <?php elseif ($view === 'settings'): ?>
+            <?php renderAdminSettings($adminId, $account); ?>
+
+        <?php elseif ($view === 'reports' && isset($reportStatus, $reviewReports)): ?>
+            <?php renderAdminReports($reviewReports, $reportStatus, $params); ?>
 
         <?php else: ?>
             <section class="pr-card">

@@ -422,6 +422,9 @@ if ($view === 'courts' && $mode === 'add') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= ownerEscape($pageTitle) ?> | PickleReserve</title>
     <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <?php if ($account !== null): ?>
+        <link rel="stylesheet" href="../assets/css/dashboard-workspace.css?v=2">
+    <?php endif; ?>
     <style>
         .amount-unknown {
             color: var(--pr-muted);
@@ -452,7 +455,7 @@ if ($view === 'courts' && $mode === 'add') {
         }
     </style>
 </head>
-<body class="pr-app">
+<body class="pr-app<?= $account !== null ? ' pr-workspace' : '' ?>">
 <?php dashboardLayoutStart(
     'owner',
     $view,
@@ -495,49 +498,7 @@ if ($view === 'courts' && $mode === 'add') {
 
             <?php if (!$facility): ?>
                 <?php if ($view === 'dashboard'): ?>
-                    <section class="pr-metrics" aria-label="Facility overview metrics">
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Total Reservations</span>
-                                <span class="pr-metric-icon"><?= pr_icon('calendar') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['total']) ?></p>
-                                <p class="pr-metric-sub">Across assigned facilities</p>
-                            </div>
-                        </article>
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Active Bookings</span>
-                                <span class="pr-metric-icon"><?= pr_icon('clock') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['active']) ?></p>
-                                <p class="pr-metric-sub">Active sessions not yet ended</p>
-                            </div>
-                        </article>
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Unique Players</span>
-                                <span class="pr-metric-icon"><?= pr_icon('users') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['players']) ?></p>
-                                <p class="pr-metric-sub">Distinct Players with bookings</p>
-                            </div>
-                        </article>
-                        <article class="pr-metric-card pr-metric-card--highlight">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Available Courts</span>
-                                <span class="pr-metric-icon"><?= pr_icon('paddle') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['available']) ?> / <?= number_format((int) $portfolio['courts']) ?></p>
-                                <p class="pr-metric-sub"><?= number_format((int) $portfolio['active_courts']) ?> active · Bookable next 30 days</p>
-                            </div>
-                        </article>
-                    </section>
-                    <section class="pr-card">
+                    <section class="pr-card pr-workspace-focus">
                         <div class="pr-card-head">
                             <div style="display:flex;align-items:center;gap:10px;">
                                 <h2 class="pr-card-title">Recent Reservations</h2>
@@ -552,6 +513,45 @@ if ($view === 'courts' && $mode === 'add') {
                                 : 'Your account has no active facility assignment yet. Ask an Admin to review your approved application.'
                         ); ?>
                     </section>
+                    <section class="pr-metrics pr-workspace-metrics" aria-label="Facility overview metrics">
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Total Reservations</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['total']) ?></p>
+                                <p class="pr-metric-sub">Across assigned facilities</p>
+                            </div>
+                        </article>
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Active Bookings</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['active']) ?></p>
+                                <p class="pr-metric-sub">Active sessions not yet ended</p>
+                            </div>
+                        </article>
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Unique Players</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['players']) ?></p>
+                                <p class="pr-metric-sub">Distinct Players with bookings</p>
+                            </div>
+                        </article>
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Available Courts</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['available']) ?> / <?= number_format((int) $portfolio['courts']) ?></p>
+                                <p class="pr-metric-sub"><?= number_format((int) $portfolio['active_courts']) ?> active · Bookable next 30 days</p>
+                            </div>
+                        </article>
+                    </section>
+
                 <?php elseif ($view === 'courts' && $mode === 'add' && $setupApplication !== null): ?>
                     <div class="pr-back-bar">
                         <a class="pr-back-link" href="?view=courts">
@@ -653,6 +653,17 @@ if ($view === 'courts' && $mode === 'add') {
                     </nav>
                 <?php endif; ?>
 
+                <div class="pr-facility-banner pr-workspace-facility">
+                    <div class="pr-facility-banner-main">
+                        <?= pr_icon('building') ?>
+                        <strong class="pr-facility-banner-title"><?= ownerEscape($facility['facility_name']) ?></strong>
+                    </div>
+                    <div class="pr-facility-banner-meta">
+                        <?= ownerEscape($facility['facility_type']) ?>
+                        <span class="pr-badge <?= ownerBadgeClass((string) $facility['listing_status']) ?>"><?= ownerEscape($facility['listing_status']) ?></span>
+                    </div>
+                </div>
+
                 <?php if ($facility['listing_status'] === 'Pending Approval' && $view !== 'settings'): ?>
                     <div class="pr-notice pr-notice--info" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
                         <span style="display:inline-flex;align-items:center;gap:10px;">
@@ -681,51 +692,6 @@ if ($view === 'courts' && $mode === 'add') {
                 <?php endif; ?>
 
                 <?php if ($view === 'dashboard'): ?>
-                    <section class="pr-metrics" aria-label="Facility overview metrics">
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Total Reservations</span>
-                                <span class="pr-metric-icon"><?= pr_icon('calendar') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['total']) ?></p>
-                                <p class="pr-metric-sub">Across assigned facilities</p>
-                            </div>
-                        </article>
-
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Active Bookings</span>
-                                <span class="pr-metric-icon"><?= pr_icon('clock') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['active']) ?></p>
-                                <p class="pr-metric-sub">Active sessions not yet ended</p>
-                            </div>
-                        </article>
-
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Unique Players</span>
-                                <span class="pr-metric-icon"><?= pr_icon('users') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['players']) ?></p>
-                                <p class="pr-metric-sub">Distinct Players with bookings</p>
-                            </div>
-                        </article>
-
-                        <article class="pr-metric-card pr-metric-card--highlight">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Available Courts</span>
-                                <span class="pr-metric-icon"><?= pr_icon('paddle') ?></span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['available']) ?> / <?= number_format((int) $portfolio['courts']) ?></p>
-                                <p class="pr-metric-sub"><?= number_format((int) $portfolio['active_courts']) ?> active · Bookable next 30 days</p>
-                            </div>
-                        </article>
-                    </section>
 
                     <?php if ((int) $metrics['receipts_due'] > 0 || (int) $metrics['results_due'] > 0): ?>
                         <div class="pr-notice pr-notice--warn" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
@@ -733,11 +699,11 @@ if ($view === 'courts' && $mode === 'add') {
                                 <?= pr_icon('alert-circle') ?>
                                 <span><strong>Attention needed:</strong> <?= (int) $metrics['receipts_due'] ?> deposit receipt<?= (int) $metrics['receipts_due'] === 1 ? '' : 's' ?> awaiting verification and <?= (int) $metrics['results_due'] ?> attendance result<?= (int) $metrics['results_due'] === 1 ? '' : 's' ?> due.</span>
                             </span>
-                            <a class="pr-btn pr-btn--secondary pr-btn--sm" href="?view=reservations&amp;facility=<?= $facilityId ?>">Review Reservations</a>
+                            <a class="pr-btn pr-btn--primary pr-btn--sm" href="?view=reservations&amp;facility=<?= $facilityId ?>">Review Reservations</a>
                         </div>
                     <?php endif; ?>
 
-                    <section class="pr-card">
+                    <section class="pr-card pr-workspace-focus">
                         <div class="pr-card-head">
                             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                                 <h2 class="pr-card-title">Recent Reservations</h2>
@@ -766,20 +732,20 @@ if ($view === 'courts' && $mode === 'add') {
                             ?>
                         <?php else: ?>
                             <div class="pr-table-wrap">
-                                <table class="pr-table">
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">Player</th>
-                                            <th scope="col">Court</th>
-                                            <th scope="col">Date &amp; Time</th>
-                                            <th scope="col">Status</th>
-                                            <th scope="col" style="text-align:right;">Actions</th>
+                                <table class="pr-table pr-workspace-reservations" role="table">
+                                    <thead role="rowgroup">
+                                        <tr role="row">
+                                            <th scope="col" role="columnheader">Player</th>
+                                            <th scope="col" role="columnheader">Court</th>
+                                            <th scope="col" role="columnheader">Date &amp; Time</th>
+                                            <th scope="col" role="columnheader">Status</th>
+                                            <th scope="col" role="columnheader" style="text-align:right;">Actions</th>
                                         </tr>
                                     </thead>
-                                    <tbody>
+                                    <tbody role="rowgroup">
                                         <?php foreach ($recentRows as $booking): ?>
-                                            <tr>
-                                                <td>
+                                            <tr role="row">
+                                                <td role="cell">
                                                     <div class="pr-cell-entity">
                                                         <span class="pr-cell-avatar"><?= pr_icon('user', 'pr-icon pr-icon--sm') ?></span>
                                                         <div>
@@ -788,15 +754,15 @@ if ($view === 'courts' && $mode === 'add') {
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td><strong><?= ownerEscape($booking['court_name']) ?></strong></td>
-                                                <td class="pr-mono">
+                                                <td role="cell" data-label="Court"><strong><?= ownerEscape($booking['court_name']) ?></strong></td>
+                                                <td role="cell" class="pr-mono" data-label="Date &amp; Time">
                                                     <strong><?= ownerEscape(ownerManilaDateLabel($booking['start_time'])) ?></strong>
                                                     <span class="pr-cell-sub"><?= ownerEscape(ownerManilaTimeRange($booking['start_time'], $booking['end_time'])) ?></span>
                                                 </td>
-                                                <td><span class="pr-badge <?= ownerBadgeClass((string) $booking['reservation_status']) ?> pr-badge--dot"><?= ownerEscape($booking['reservation_status']) ?></span></td>
-                                                <td style="text-align:right;">
-                                                    <a class="pr-action-icon pr-action-icon--view" href="?view=reservations&amp;facility=<?= $facilityId ?>&amp;reservation=<?= (int) $booking['reservation_id'] ?>" title="View Reservation Details" aria-label="View reservation <?= ownerEscape($booking['booking_reference']) ?>">
-                                                        <?= pr_icon('eye') ?>
+                                                <td role="cell" data-label="Status"><span class="pr-badge <?= ownerBadgeClass((string) $booking['reservation_status']) ?> pr-badge--dot"><?= ownerEscape($booking['reservation_status']) ?></span></td>
+                                                <td role="cell" style="text-align:right;">
+                                                    <a class="pr-workspace-row-link" href="?view=reservations&amp;facility=<?= $facilityId ?>&amp;reservation=<?= (int) $booking['reservation_id'] ?>" aria-label="View reservation <?= ownerEscape($booking['booking_reference']) ?>">
+                                                        View reservation
                                                     </a>
                                                 </td>
                                             </tr>
@@ -810,11 +776,51 @@ if ($view === 'courts' && $mode === 'add') {
                                 'reservation_page',
                                 'Recent reservation pages',
                                 'reservations',
-                                5,
-                                '?view=reservations&facility=' . $facilityId,
-                                'View all reservations →'
+                                5
                             ); ?>
                         <?php endif; ?>
+                    </section>
+
+                    <section class="pr-metrics pr-workspace-metrics" aria-label="Facility overview metrics">
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Total Reservations</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['total']) ?></p>
+                                <p class="pr-metric-sub">Across assigned facilities</p>
+                            </div>
+                        </article>
+
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Active Bookings</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['active']) ?></p>
+                                <p class="pr-metric-sub">Active sessions not yet ended</p>
+                            </div>
+                        </article>
+
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Unique Players</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['players']) ?></p>
+                                <p class="pr-metric-sub">Distinct Players with bookings</p>
+                            </div>
+                        </article>
+
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Available Courts</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['available']) ?> / <?= number_format((int) $portfolio['courts']) ?></p>
+                                <p class="pr-metric-sub"><?= number_format((int) $portfolio['active_courts']) ?> active · Bookable next 30 days</p>
+                            </div>
+                        </article>
                     </section>
 
                 <?php elseif ($view === 'courts' && $mode === 'add'): ?>
