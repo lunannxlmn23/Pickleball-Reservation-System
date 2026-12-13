@@ -1,0 +1,12 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to internal application directories and dotfiles
+    RewriteRule ^(app|config|cron|database|tests|\.)(/|$) - [F,L]
+
+    # Route all requests into public/ cleanly
+    RewriteCond %{REQUEST_URI} !/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
