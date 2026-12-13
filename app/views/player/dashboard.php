@@ -304,51 +304,11 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
     <?php ['metrics' => $metrics, 'available' => $available, 'bookings' => $bookings, 'today' => $today,
         'courtPreview' => $courtPreview] = $data;
     $todayFilter = ['date' => $today->format('Y-m-d')]; ?>
-    <h1 class="pr-sr-only">Player Dashboard</h1>
-    <section class="pr-metrics" aria-label="Booking activity">
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Upcoming Reservations</span>
-                <span class="pr-metric-icon"><?= pr_icon('calendar') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $metrics['upcoming']) ?></p>
-            </div>
-        </article>
+    <header class="pr-workspace-heading">
+        <h1 class="pr-page-title">Player Dashboard</h1>
+    </header>
 
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Total Bookings</span>
-                <span class="pr-metric-icon"><?= pr_icon('paddle') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $metrics['total']) ?></p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Available Courts Today</span>
-                <span class="pr-metric-icon"><?= pr_icon('check-circle') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $available) ?></p>
-                <p class="pr-metric-sub"><?= (int) $available === 1 ? 'Court' : 'Courts' ?></p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card pr-metric-card--highlight">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Cancelled Bookings</span>
-                <span class="pr-metric-icon"><?= pr_icon('x-circle') ?></span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $metrics['cancelled']) ?></p>
-            </div>
-        </article>
-    </section>
-
-    <section class="pr-card pr-today-courts-section" aria-labelledby="player-today-courts">
+    <section class="pr-card pr-workspace-focus pr-today-courts-section" aria-labelledby="player-today-courts">
         <div class="pr-card-head">
             <div>
                 <h2 class="pr-card-title" id="player-today-courts">Available Courts Today</h2>
@@ -382,10 +342,10 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         </div>
     </section>
 
-    <section class="pr-card">
+    <section class="pr-card pr-workspace-recent">
         <div class="pr-card-head">
             <h2 class="pr-card-title">Recent Reservations</h2>
-            <a class="pr-btn pr-btn--primary" href="<?= playerUrl('book') ?>">
+            <a class="pr-btn pr-btn--secondary" href="<?= playerUrl('book') ?>">
                 <?= pr_icon('plus', 'pr-icon pr-icon--sm') ?>
                 <span>Book New Court</span>
             </a>
@@ -398,6 +358,45 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
             </a>
         </footer>
+    </section>
+
+    <section class="pr-metrics pr-workspace-metrics" aria-label="Booking activity">
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Upcoming Reservations</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $metrics['upcoming']) ?></p>
+            </div>
+        </article>
+
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Total Bookings</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $metrics['total']) ?></p>
+            </div>
+        </article>
+
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Available Courts Today</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $available) ?></p>
+                <p class="pr-metric-sub"><?= (int) $available === 1 ? 'Court' : 'Courts' ?></p>
+            </div>
+        </article>
+
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Cancelled Bookings</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $metrics['cancelled']) ?></p>
+            </div>
+        </article>
     </section>
 
 <?php elseif ($view === 'book'): ?>
@@ -433,7 +432,13 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         $courtPhotos = $data['courtPhotos'] ?? [];
         $hasFilters = $search !== '' || $barangay !== null || $type !== '' || !$allUpcoming;
         ?>
-        <h1 class="pr-sr-only">Available Courts</h1>
+        <header class="pr-discovery-heading" aria-labelledby="available-courts-title">
+            <h1 class="pr-page-title" id="available-courts-title">Available Courts</h1>
+            <div class="pr-discovery-results">
+                <p><strong><?= count($courts) ?></strong> available <?= count($courts) === 1 ? 'court' : 'courts' ?></p>
+                <p><?= $allUpcoming ? 'All upcoming dates' : playerEscape($date->format('D, M j, Y')) ?></p>
+            </div>
+        </header>
 
         <form class="pr-filter-bar pr-filter-bar--compact pr-discovery-filters" method="get" aria-label="Court filters">
             <input type="hidden" name="view" value="book">
@@ -474,18 +479,10 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
             <?php endif; ?>
         </form>
 
-        <div class="pr-discovery-results">
-            <p>
-                <strong><?= count($courts) ?></strong> available <?= count($courts) === 1 ? 'court' : 'courts' ?>
-            </p>
-            <p class="pr-small"><?= $allUpcoming ? 'All upcoming dates' : playerEscape($date->format('D, M j, Y')) ?></p>
-        </div>
-
         <?php if (!$courts): ?>
-            <div class="pr-card">
+            <div class="pr-card pr-discovery-empty">
                 <div class="pr-empty">
-                    <div class="pr-empty-icon"><?= pr_icon('court', 'pr-icon pr-icon--lg') ?></div>
-                    <h3 class="pr-empty-title">No Available Courts Found</h3>
+                    <h2 class="pr-empty-title">No Available Courts Found</h2>
                     <p>No available courts match these filters. Try clearing your filters or checking another date.</p>
                 </div>
             </div>
@@ -503,16 +500,6 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                         <div class="pr-discovery-overview">
                             <?php playerCourtMedia($row, true, $courtPhotos[$cId] ?? []); ?>
                         </div>
-                        <div class="pr-discovery-schedule">
-                            <span class="pr-discovery-schedule-time">
-                                <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
-                                <span>
-                                    <strong><?= playerEscape($slotStart->format('D, M j')) ?></strong> ·
-                                    <span class="pr-mono"><?= playerEscape($slotStart->format('g:i A') . ' – ' . $slotEnd->format('g:i A')) ?></span>
-                                </span>
-                            </span>
-                            <span class="pr-count-pill"><?= $openCount ?> <?= $openCount === 1 ? 'slot' : 'slots' ?></span>
-                        </div>
                         <div class="pr-discovery-card-meta">
                             <div class="pr-discovery-rating">
                                 <?= pr_icon($rating ? 'star-filled' : 'star', 'pr-icon pr-icon--sm') ?>
@@ -523,17 +510,31 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                                     <span class="pr-small">No ratings yet</span>
                                 <?php endif; ?>
                             </div>
-                            <div class="pr-discovery-price">
-                                <strong><?= playerMoney($row['hourly_rate']) ?></strong><span> / hr</span>
-                            </div>
                         </div>
-                        <a class="pr-btn pr-btn--primary pr-discovery-reserve"
-                           href="<?= playerUrl('book', ['step' => 'time', 'court' => $row['court_id'],
-                               'date' => $slotStart->format('Y-m-d')] + $filters) ?>"
-                           aria-label="<?= playerEscape('Reserve ' . $row['court_name']) ?>">
-                            <span>Reserve</span>
-                            <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
-                        </a>
+                        <div class="pr-discovery-booking">
+                            <div class="pr-discovery-fare">
+                                <div class="pr-discovery-price">
+                                    <strong><?= playerMoney($row['hourly_rate']) ?></strong><span> / hr</span>
+                                </div>
+                                <span class="pr-count-pill"><?= $openCount ?> <?= $openCount === 1 ? 'slot' : 'slots' ?></span>
+                            </div>
+                            <div class="pr-discovery-schedule">
+                                <span class="pr-discovery-schedule-time">
+                                    <?= pr_icon('clock', 'pr-icon pr-icon--sm') ?>
+                                    <span>
+                                        <strong><?= playerEscape($slotStart->format('D, M j')) ?></strong> ·
+                                        <span class="pr-mono"><?= playerEscape($slotStart->format('g:i A') . ' – ' . $slotEnd->format('g:i A')) ?></span>
+                                    </span>
+                                </span>
+                            </div>
+                            <a class="pr-btn pr-btn--primary pr-discovery-reserve"
+                               href="<?= playerUrl('book', ['step' => 'time', 'court' => $row['court_id'],
+                                   'date' => $slotStart->format('Y-m-d')] + $filters) ?>"
+                               aria-label="<?= playerEscape('Reserve ' . $row['court_name']) ?>">
+                                <span>Reserve</span>
+                                <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
+                            </a>
+                        </div>
                     </article>
                 <?php endforeach; ?>
             </div>
