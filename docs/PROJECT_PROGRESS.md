@@ -43,7 +43,7 @@
 | Regression tests | `tests/admin_operations_mysql.php`, `tests/owner_operations_mysql.php`, `tests/role_routes.php`, `tests/role_routes_fixture.php` |
 | Documentation | `PROJECT_PROGRESS.md`, `PLAN_V3_CHECKLIST.md`, `IMPLEMENTATION_NOTES.md`, `OWNER_FRONTEND_HANDOFF.md` (new) |
 
-- Separated browser entry points and static assets in `public/` from PHP operations and templates in `app/`. Existing page and form URLs are preserved under the new document root. See the [project layout and local launch command](README.md).
+- Separated browser entry points and static assets in `public/` from PHP operations and templates in `app/`. Existing page and form URLs are preserved under the new document root. See the [project layout and local launch command](../README.md).
 
 ### Follow-up review
 

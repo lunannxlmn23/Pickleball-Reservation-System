@@ -5,7 +5,9 @@ PickleReserve is a framework-free PHP and MySQL court booking application for Pl
 ## Project layout
 
 ```text
+index.php            Main landing-page entry point
 public/              Web document root
+  index.php          Adapter to the repository root entry point
   admin/             Admin pages, actions, and protected downloads
   owner/             Owner pages, actions, and onboarding
   player/            Player pages, actions, and protected downloads
@@ -19,8 +21,11 @@ app/                 Internal PHP code
 database/            Migrations, reconciliation, and schema verification
 cron/                PHP CLI background jobs
 tests/               Test suites and disposable test fixtures
+docs/                Implementation notes, handoff, and QA history
 config/              Local configuration, outside the web root
   database.php       Database connection settings
+serve.cmd            Windows development launcher
+serve.ps1            PowerShell development launcher
 ```
 
 ## Local development
@@ -35,7 +40,7 @@ Open [PickleReserve](http://localhost:8000/) or [sign in](http://localhost:8000/
 
 On Windows, the PHP development server defaults to `%LOCALAPPDATA%\PickleReserve\PrivateUploads`. `PICKLERESERVE_PRIVATE_STORAGE` overrides that folder and is required for other web runtimes. For an existing deployment, point it at the original private upload folder and enable PHP Fileinfo. The database stores file references, so restoring a database also requires preserving or restoring its private uploads.
 
-Existing page and form URLs, including `/admin/dashboard.php`, `/owner/application.php`, and `/player/dashboard.php`, use the same paths. Only static asset URLs have moved. For an isolated review, copy both `public/` and `app/` and supply disposable connection settings in `config/database.php`.
+Existing page and form URLs, including `/admin/dashboard.php`, `/owner/application.php`, and `/player/dashboard.php`, use the same paths. Both `/` and `/index.php` reach the root entry point through the adapter in `public/`. For an isolated review, copy `index.php`, `public/`, and `app/`, and supply disposable connection settings in `config/database.php`.
 
 For localhost links, use the URL path relative to the document root. Open `/login.php` or `/player/dashboard.php?view=book`. The `public/` prefix is a filesystem location. Dashboard views use query parameters after the PHP filename.
 
@@ -60,9 +65,9 @@ The migration copies existing venue addresses when they can be distinguished fro
 - An assigned Owner checks in a Confirmed Player during the scheduled slot. **Check Out** records the departure and marks the reservation Completed in one action. If the Player voluntarily leaves early, the slot stays reserved until its scheduled end.
 - Apply the [balance verification migration](database/migrations/20261213_reservation_balance_verification.sql) before deploying the reservation workflow. Players pay the remaining balance at the facility. The Owner uses **Record On-Site Payment** to confirm collection and enter the receipt reference. Both dashboards distinguish a verified deposit, full payment, and pending, partial, or full refunds. PayMongo checkout in this repository is a test integration. Owners record real manual refunds after completing the transfer externally.
 - Owners must choose Facility or Equipment Issue, Owner-Related Cancellation, Player Misconduct, or Other Reason and enter a detailed reason. All pre-start Owner cancellations and all in-slot Owner cancellations owe the verified payment less completed refunds, except documented in-slot Player misconduct that cites a rule disclosed at booking. That exception never removes an existing obligation. Unpaid bookings and sandbox deposits create no monetary obligation. Owners transfer and record refunds manually.
-- After the [facility booking rules migration](database/migrations/20261213_facility_booking_rules.sql), Owners can publish rules in Facility Information. Players see the rules before reserving, and the reservation retains the version they saw. Older bookings or bookings without a matching disclosed rule receive the normal refund. Players can dispute misconduct cancellations from reservation details after the scheduled slot ends, within the existing dispute window. Admins review the evidence in Disputes and can restore the remaining refund obligation.
+- After the [facility booking rules migration](database/migrations/20261213_facility_booking_rules.sql), Owners can publish rules in Facility Information. Players see the rules before reserving, and the reservation retains the version they saw. Older bookings or bookings without a matching disclosed rule receive the normal refund. Players can dispute misconduct cancellations from reservation details after the scheduled slot ends, within the existing dispute window.
 - On localhost, `serve.cmd` starts only the web server. Run the lifecycle command manually against the intended local database, or use Windows Task Scheduler to run it every minute. On production, schedule the same command every minute through the host's scheduler. Pages reflect the saved changes on the next request. A new booking can also release an eligible expired hold for its requested slot immediately.
-- To inspect overdue records without updating them, run `php cron/expire_holds.php --inspect`. It reports aggregate counts in a read-only transaction and skips payment-provider calls. [Scheduler setup](IMPLEMENTATION_NOTES.md#reservation-lifecycle-scheduler)
+- To inspect overdue records without updating them, run `php cron/expire_holds.php --inspect`. It reports aggregate counts in a read-only transaction and skips payment-provider calls. [Scheduler setup](docs/IMPLEMENTATION_NOTES.md#reservation-lifecycle-scheduler)
 
 ### If sign-in requires a database upgrade
 
@@ -70,4 +75,4 @@ In MySQL Workbench, verify the schema used by `config/database.php` and run the 
 
 **Get Started** offers Player and Owner registration. New Owner applicants submit account details and both verification documents in one form. The application remains pending until an Admin decides it. Existing Players use **Become an Owner** from their dashboard.
 
-Keep private uploads outside the project directory. The Windows launcher defaults to `%LOCALAPPDATA%\PickleReserve\PrivateUploads` when no storage path is configured, and sets PHP upload limits for two 5 MB documents. Production deploys neither the development fixtures nor the PHP built-in server. See the [setup and deployment instructions](IMPLEMENTATION_NOTES.md), [schema reconciliation guide](database/RECONCILE_20261204.md), and [project progress](PROJECT_PROGRESS.md).
+Keep private uploads outside the project directory. The Windows launcher defaults to `%LOCALAPPDATA%\PickleReserve\PrivateUploads` when no storage path is configured, and sets PHP upload limits for two 5 MB documents. Production deploys neither the development fixtures nor the PHP built-in server. See the [setup and deployment instructions](docs/IMPLEMENTATION_NOTES.md), [schema reconciliation guide](database/RECONCILE_20261204.md), and [project progress](docs/PROJECT_PROGRESS.md).
