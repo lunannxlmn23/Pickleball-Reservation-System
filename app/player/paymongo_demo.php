@@ -81,12 +81,17 @@ function paymongoDemoStart(mysqli $db, int $player, int $id, string $method = 'c
     $intentField = $intentReady ? 'd.intent_id' : 'NULL AS intent_id';
     $db->begin_transaction();
     try {
-        $booking = $db->execute_query("SELECT r.booking_reference, r.deposit_amount_snapshot, d.checkout_id, d.checkout_url, $intentField
-            FROM reservations r LEFT JOIN paymongo_demo_checkouts d USING (reservation_id)
+        $booking = $db->execute_query("SELECT r.booking_reference, r.deposit_amount_snapshot, d.checkout_id, d.checkout_url, $intentField,
+                c.barangay_id, c.address
+            FROM reservations r JOIN court_schedules s ON s.schedule_id = r.schedule_id JOIN courts c ON c.court_id = s.court_id
+            LEFT JOIN paymongo_demo_checkouts d ON d.reservation_id = r.reservation_id
             WHERE r.reservation_id=? AND r.player_id=? AND r.reservation_status='Held'
                 AND r.hold_expires_at>UTC_TIMESTAMP() FOR UPDATE OF r", [$id, $player])->fetch_assoc();
         if (!$booking) {
             throw new PlayerError('This reservation no longer has an active hold.', 409);
+        }
+        if ($booking['barangay_id'] === null || trim((string) $booking['address']) === '') {
+            throw new PlayerError('The court address is unavailable. Contact the facility before paying.', 409);
         }
         $canStartIntent = $intentReady && paymongoPublicTestKey() !== null;
         if (!$canStartIntent && $booking['checkout_url'] !== null) {

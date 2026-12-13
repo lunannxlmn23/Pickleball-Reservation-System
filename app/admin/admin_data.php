@@ -193,8 +193,8 @@ function adminApplications(mysqli $db, ?int $id = null, int $size = 5): array
     return adminPage($db, $from,
         'a.application_id, a.application_status, a.application_date, a.reviewed_at, a.rejection_reason,
          a.business_name, a.business_type, a.business_address, a.contact_number,
-         (SELECT GROUP_CONCAT(d.document_id ORDER BY d.document_type SEPARATOR \',\')
-            FROM owner_application_documents d WHERE d.application_id = a.application_id) AS document_ids,
+         (SELECT JSON_OBJECTAGG(d.document_type, d.document_id)
+            FROM owner_application_documents d WHERE d.application_id = a.application_id) AS documents,
          u.fullname, u.username, u.email, reviewer.fullname AS reviewer,
          (u.role = \'owner\' AND u.account_status = \'Active\' AND NOT EXISTS
             (SELECT 1 FROM facility_owners fo WHERE fo.owner_id = u.id)) AS can_provision',
@@ -315,17 +315,18 @@ function adminProvisionApplicationFacility(mysqli $db, int $adminId, int $applic
         || !adminRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
         throw new AdminError('Confirm the verified facility barangay and classification.', 400);
     }
+    $address = adminText('facility_address', 500);
     if (adminRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? FOR UPDATE', [$userId])
         || adminRows($db, "SELECT log_id FROM audit_logs WHERE target_type = 'owner_application'
             AND target_id = ? AND action_name = 'provision_application_facility'", [$applicationId])
         || adminRows($db, 'SELECT facility_id FROM facilities WHERE barangay_id = ?
-            AND facility_name = ? AND address = ? LIMIT 1 FOR UPDATE', [$barangay, $application['business_name'], $application['business_address']])) {
+            AND facility_name = ? AND address = ? LIMIT 1 FOR UPDATE', [$barangay, $application['business_name'], $address])) {
         throw new AdminError('An existing listing or assignment needs review. Use the audited Listings correction after verifying the facility.', 409);
     }
     $contact = $application['contact_number'];
     $db->execute_query("INSERT INTO facilities (barangay_id, facility_name, facility_type, address, contact_number, listing_status)
         VALUES (?, ?, ?, ?, ?, 'Pending Approval')",
-        [$barangay, $application['business_name'], $type, $application['business_address'], strlen($contact ?? '') <= 20 ? $contact : null]);
+        [$barangay, $application['business_name'], $type, $address, strlen($contact ?? '') <= 20 ? $contact : null]);
     $facility = (int) $db->insert_id;
     $db->execute_query("INSERT INTO facility_owners (facility_id, owner_id, assignment_status) VALUES (?, ?, 'Active')", [$facility, $userId]);
     adminAudit($db, $adminId, 'provision_application_facility', 'owner_application', $applicationId,

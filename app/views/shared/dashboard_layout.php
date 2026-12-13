@@ -9,7 +9,6 @@ const DASHBOARD_MENUS = [
         'listings' => ['Listings', 'building'],
         'users' => ['Users', 'users'],
         'platform_rules' => ['Platform Rules', 'shield-check'],
-        'disputes' => ['Disputes', 'shield-check'],
         'audit_log' => ['Audit Log', 'clock'],
         'settings' => ['Settings', 'settings'],
         'reports' => ['Reviews & Reports', 'chart'],

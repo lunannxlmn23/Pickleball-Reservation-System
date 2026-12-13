@@ -222,7 +222,7 @@ function adminExecuteAction(mysqli $db, int $adminId): string
     $fields = match ($action) {
         'edit_profile' => ['id', 'fullname', 'username', 'email'],
         'approve_application' => ['id'],
-        'repair_application_assignment' => ['id', 'barangay_id', 'facility_type', 'reason'],
+        'repair_application_assignment' => ['id', 'barangay_id', 'facility_type', 'facility_address', 'reason'],
         'reject_application', 'suspend_user', 'reactivate_user' => ['id', 'reason'],
         'suspend_listing', 'reinstate_listing' => ['id', 'reason'],
         'decide_dispute', 'resolve_review_report' => ['id', 'decision', 'reason'],

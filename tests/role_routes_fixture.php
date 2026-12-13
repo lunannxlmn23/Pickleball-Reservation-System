@@ -74,20 +74,21 @@ final class RouteFixtureDatabase
         } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.facility_type')) {
             $this->assertScope($sql, $args, 0);
             $rows = !empty($fixture['unassigned']) ? [] : [['facility_id' => 11, 'facility_name' => 'Owner A Facility', 'facility_type' => 'Public',
-                'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
+                'address' => 'Synthetic location', 'listing_status' => 'Active', 'barangay_id' => 9, 'barangay_name' => 'Synthetic', 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1')) {
             $rows = !empty($fixture['unassigned']) ? [] : [['facility_owner_id' => 1]];
-        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name, a.business_address, a.contact_number FROM owner_applications a')) {
+        } elseif (str_starts_with($sql, 'SELECT a.application_id, a.business_name, a.contact_number FROM owner_applications a')) {
             if ($args !== [1] || !str_contains($sql, 'a.user_id = ?') || !str_contains($sql, "a.application_status = 'approved'")) {
                 throw new LogicException('First-court setup must use the signed-in Owner’s approved application.');
             }
             $rows = !empty($fixture['setup_application']) ? [[
                 'application_id' => 1, 'business_name' => 'Synthetic Approved Facility',
-                'business_address' => 'Synthetic address', 'contact_number' => '555 0100',
+                'contact_number' => '555 0100',
             ]] : [];
         } elseif (str_starts_with($sql, 'SELECT c.court_id, c.court_name')) {
             $this->assertScope($sql, $args, 0);
-            $rows = [['court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00', 'deposit_percent' => null]];
+            $rows = [['court_id' => $fixture['created_court_id'] ?? 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '0.00',
+                'deposit_percent' => null, 'barangay_id' => 9, 'address' => '12 Synthetic Court Road']];
         } elseif (str_contains($sql, "WHERE setting_key IN ('deposit_min_percent', 'deposit_max_percent')")) {
             $rows = [['setting_key' => 'deposit_min_percent', 'setting_value' => '20'],
                 ['setting_key' => 'deposit_max_percent', 'setting_value' => '100']];
@@ -105,8 +106,17 @@ final class RouteFixtureDatabase
         } elseif (str_starts_with($sql, 'SELECT f.facility_id FROM facility_owners')
             || str_starts_with($sql, 'SELECT c.facility_id FROM courts c JOIN facility_owners')) {
             $this->assertScope($sql, $args, 1);
+            if ((!empty($fixture['facility_profile']) || !empty($fixture['created_court_id'])) && $args[0] === 11) {
+                $rows = [['facility_id' => 11]];
+            }
+        } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE barangay_id')) {
+            $rows = [];
         } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE')) {
             $rows = [['facility_id' => 11, 'no_show_grace_minutes' => 15]];
+        } elseif (str_starts_with($sql, 'SELECT facility_id, listing_status FROM facilities WHERE')) {
+            $rows = [['facility_id' => 11, 'listing_status' => 'Active']];
+        } elseif (str_starts_with($sql, 'SELECT barangay_id FROM barangays WHERE')) {
+            if ($args === [9]) $rows = [['barangay_id' => 9]];
         } elseif (str_starts_with($sql, 'SELECT court_id FROM courts WHERE')) {
             $rows = [['court_id' => 12]];
         } elseif (str_starts_with($sql, 'SELECT assignment_status FROM facility_owners')) {
@@ -182,7 +192,10 @@ final class RouteFixtureDatabase
             $rows = [['total' => 0]];
         } elseif (str_contains($sql, 'FROM users WHERE (fullname LIKE')) {
             $rows = [];
-        } elseif (!empty($fixture['preview_courts']) && str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.address, f.description')) {
+        } elseif (!empty($fixture['preview_courts']) && str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, c.address, f.description')) {
+            if (isset($fixture['query']['barangay']) && !str_contains($sql, 'AND c.barangay_id = ?')) {
+                throw new LogicException('Discovery must filter on the court barangay.');
+            }
             if (isset($fixture['all_upcoming']) && $fixture['all_upcoming'] === str_contains($sql, 's.start_time < ?')) {
                 throw new LogicException('Unexpected discovery date range.');
             }
@@ -190,21 +203,32 @@ final class RouteFixtureDatabase
                 $slotDay = $index === 1 ? '2099-01-02' : '2099-01-01';
                 if (isset($fixture['all_upcoming']) && !$fixture['all_upcoming'] && $slotDay !== '2099-01-01') continue;
                 $rows[] = ['court_id' => $courtId, 'court_name' => "Preview Court $courtId",
-                    'facility_name' => 'Preview Facility', 'barangay_name' => 'Rizal', 'address' => 'Sogod',
+                    'facility_name' => 'Preview Facility', 'facility_type' => 'Public', 'barangay_name' => 'Rizal', 'address' => '12 North Court Road',
+                    'deposit_percent' => null, 'booking_rules' => null, 'description' => null,
                     'hourly_rate' => '150.00', 'schedule_id' => 100 + $index,
                     'start_time' => "$slotDay 06:00:00", 'end_time' => "$slotDay 07:00:00"];
             }
+        } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, c.address, f.description')) {
+            $rows = [];
+        } elseif (str_starts_with($sql, 'SELECT schedule_id,start_time,end_time FROM court_schedules WHERE court_id=?')) {
+            $rows = [];
         } elseif (str_contains($sql, 'AS pending') && str_contains($sql, 'AS players')) {
             $rows = [array_fill_keys(['pending','live','players'], 0)];
         } elseif (str_starts_with($sql, 'SELECT barangay_id, barangay_name FROM barangays ORDER BY')) {
             $rows = empty($fixture['missing_barangays']) ? [['barangay_id' => 9, 'barangay_name' => 'Synthetic Barangay']] : [];
         } elseif (!empty($fixture['admin_application']) && str_contains($sql, 'FROM owner_applications a JOIN users u')) {
-            $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
+            $applications = [[
                 'application_id' => 10, 'application_status' => $fixture['admin_application'], 'application_date' => '2026-01-01',
                 'fullname' => 'Synthetic Applicant', 'username' => 'synthetic', 'email' => 'synthetic@example.test',
-                'business_name' => 'Synthetic Facility', 'document_ids' => '1,2', 'can_provision' => true,
+                'business_name' => 'Synthetic Facility', 'documents' => '{"business":1,"facility":2}', 'can_provision' => true,
                 'reviewed_at' => null, 'rejection_reason' => null,
             ]];
+            if (!empty($fixture['second_application'])) {
+                $applications[] = array_replace($applications[0], [
+                    'application_id' => 11, 'fullname' => 'Second Applicant', 'documents' => '{"business":7,"facility":8}',
+                ]);
+            }
+            $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => count($applications)]] : $applications;
         } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM disputes')) {
             $rows = [['total' => 0]];
         } elseif (str_starts_with($sql, 'SELECT COUNT(*) AS total FROM review_reports')) {
@@ -268,6 +292,8 @@ final class RouteFixtureDatabase
                 throw new RuntimeException('Synthetic audit error');
             }
             self::$writes[] = [$sql, $args];
+            if (str_starts_with($sql, 'INSERT INTO facilities') && !empty($fixture['created_court_id'])) $this->insert_id = 11;
+            if (str_starts_with($sql, 'INSERT INTO courts') && !empty($fixture['created_court_id'])) $this->insert_id = $fixture['created_court_id'];
             $this->affected_rows = 1;
         } elseif (str_contains($sql, 'p.created_at AS payment_created_at')) {
             if (($fixture['role'] ?? '') === 'owner') {
@@ -334,6 +360,7 @@ require_once $argv[3] . '/app/shared/auth.php';
 startAuthSession();
 if (isset($fixture['role'])) {
     $_SESSION = ['user_id' => 1, 'role' => $fixture['role'], 'csrf_token' => 'fixture-token'];
+    if (isset($fixture['owner_notice'])) $_SESSION['owner_notice'] = $fixture['owner_notice'];
 }
 
 ob_start();

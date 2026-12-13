@@ -199,14 +199,15 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
     $conflict = playerSlotHasConflict($schema);
     $bookingRules = playerHasColumn($schema, 'facilities', 'booking_rules') ? 'f.booking_rules' : 'NULL';
     $dateRange = $allUpcoming ? 's.start_time >= ?' : 's.start_time >= ? AND s.start_time < ?';
-    $sql = "SELECT f.facility_id, f.facility_name, f.address, f.description, f.facility_type, b.barangay_name,
+    $sql = "SELECT f.facility_id, f.facility_name, c.address, f.description, f.facility_type, b.barangay_name,
             c.court_id, c.court_name, c.hourly_rate, $depositColumn AS deposit_percent, $photoColumn AS photo_path, $bookingRules AS booking_rules,
             s.schedule_id, s.start_time, s.end_time
         FROM facilities f
-        JOIN barangays b ON b.barangay_id = f.barangay_id
         JOIN courts c ON c.facility_id = f.facility_id AND c.court_status = 'Active'
+        JOIN barangays b ON b.barangay_id = c.barangay_id
         JOIN court_schedules s ON s.court_id = c.court_id AND s.schedule_status = 'Available'
         WHERE f.listing_status = 'Active'
+            AND CHAR_LENGTH(TRIM(c.address)) > 0
             AND ($calendar)
             AND EXISTS (SELECT 1 FROM facility_owners a WHERE a.facility_id = f.facility_id AND a.assignment_status = 'Active')
             AND $dateRange
@@ -215,7 +216,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
             AND NOT $conflict";
     $values = $allUpcoming ? [$start] : [$start, $end];
     if ($search !== '') {
-        $sql .= " AND (f.facility_name LIKE ? ESCAPE '!' OR f.address LIKE ? ESCAPE '!' OR b.barangay_name LIKE ? ESCAPE '!' OR c.court_name LIKE ? ESCAPE '!')";
+        $sql .= " AND (f.facility_name LIKE ? ESCAPE '!' OR c.address LIKE ? ESCAPE '!' OR b.barangay_name LIKE ? ESCAPE '!' OR c.court_name LIKE ? ESCAPE '!')";
         $term = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
         array_push($values, $term, $term, $term, $term);
     }
@@ -224,7 +225,7 @@ function playerAvailableSlots(mysqli $db, string $search, DateTimeImmutable $day
         $values[] = $type;
     }
     if ($barangay !== null) {
-        $sql .= ' AND f.barangay_id = ?';
+        $sql .= ' AND c.barangay_id = ?';
         $values[] = $barangay;
     }
     if ($court !== null) {
@@ -264,7 +265,7 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
             $agreedAmount AS agreed_amount, $depositAmount AS deposit_amount_snapshot, $holdExpires AS hold_expires_at,
             $depositPercent AS deposit_percent_snapshot, $policy AS cancellation_policy_snapshot,
             $rejection AS rejection_reason, r.cancellation_reason, $refundFields, $cancellationDetails AS cancellation_details,
-            facility.facility_name, facility.facility_id, facility.address, facility.facility_type, facility.description,
+            facility.facility_name, facility.facility_id, c.address, b.barangay_name, facility.facility_type, facility.description,
             c.court_name, $photoColumn AS photo_path, s.start_time, s.end_time,
             p.payment_status, p.amount AS recorded_payment, (" . RESERVATION_VERIFIED_PAYMENT . ") AS verified_payment,
             p.receipt_path IS NOT NULL AS has_receipt, t.check_in, t.check_out, $demoFields
@@ -272,6 +273,7 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
         JOIN court_schedules s ON s.schedule_id = r.schedule_id
         JOIN courts c ON c.court_id = s.court_id
         JOIN facilities facility ON facility.facility_id = c.facility_id
+        LEFT JOIN barangays b ON b.barangay_id = c.barangay_id
         LEFT JOIN payments p ON p.reservation_id = r.reservation_id
         $refundJoin
         $cancellationAudit
@@ -279,7 +281,7 @@ function playerReservations(mysqli $db, int $player, array $schema, string $sear
         $demoTable
         WHERE r.player_id = ? AND LOCATE(?, c.court_name)>0 AND (?='' OR r.reservation_status=?)
             AND (? IS NULL OR r.reservation_id=?)
-        ORDER BY s.start_time DESC, r.reservation_id DESC LIMIT ? OFFSET ?",
+        ORDER BY r.created_at DESC, r.reservation_id DESC LIMIT ? OFFSET ?",
         [$player, $search, $status, $status, $id, $id, $limit, $offset])->fetch_all(MYSQLI_ASSOC);
 }
 

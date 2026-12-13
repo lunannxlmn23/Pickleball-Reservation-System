@@ -168,22 +168,7 @@ function ownerCourtForm(
                     <h3 class="pr-form-section-title">1. Facility Setup</h3>
                     <span class="pr-tag"><?= ownerEscape($setupApplication['business_name']) ?></span>
                 </div>
-                <?php if (!empty($setupApplication['business_address'])): ?>
-                    <p class="pr-small" style="margin:0 0 10px;">Registered address: <strong><?= ownerEscape($setupApplication['business_address']) ?></strong></p>
-                <?php endif; ?>
                 <div class="pr-form-grid-2">
-                    <label class="pr-field">
-                        <span>Barangay (Sogod)</span>
-                        <select class="pr-select" name="barangay_id" required>
-                            <option value="">Choose barangay</option>
-                            <?php foreach ($barangays as $barangay): ?>
-                                <option value="<?= (int) $barangay['barangay_id'] ?>"><?= ownerEscape($barangay['barangay_name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <?php if (!$barangays): ?>
-                            <span class="pr-field-help">No barangays are configured. Contact an Admin.</span>
-                        <?php endif; ?>
-                    </label>
                     <label class="pr-field">
                         <span>Facility Classification</span>
                         <select class="pr-select" name="facility_type" required>
@@ -213,6 +198,23 @@ function ownerCourtForm(
                             <option value="<?= ownerEscape($status) ?>"<?= $initialStatus === $status ? ' selected' : '' ?>><?= ownerEscape($status) ?></option>
                         <?php endforeach; ?>
                     </select>
+                </label>
+            </div>
+            <div class="pr-form-grid-2">
+                <label class="pr-field">
+                    <span>Court Barangay (Sogod)</span>
+                    <select class="pr-select" name="barangay_id" required>
+                        <option value="">Choose barangay</option>
+                        <?php foreach ($barangays as $barangay): ?>
+                            <option value="<?= (int) $barangay['barangay_id'] ?>"<?= (int) ($court['barangay_id'] ?? 0) === (int) $barangay['barangay_id'] ? ' selected' : '' ?>><?= ownerEscape($barangay['barangay_name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if (!$barangays): ?><span class="pr-field-help">No barangays are configured. Contact an Admin.</span><?php endif; ?>
+                </label>
+                <label class="pr-field">
+                    <span>Court Street Address</span>
+                    <input class="pr-input" name="address" maxlength="500" required value="<?= ownerEscape($court['address'] ?? '') ?>" placeholder="Building, street, or nearby landmark">
+                    <span class="pr-field-help">Players see this address in search and on their reservation.</span>
                 </label>
             </div>
             <div class="pr-field">
@@ -315,7 +317,7 @@ function ownerCourtForm(
             <?php endif; ?>
             <button class="pr-btn pr-btn--primary" type="submit">
                 <?= pr_icon($isEdit ? 'check' : 'plus', 'pr-icon pr-icon--sm') ?>
-                <span><?= $isEdit ? 'Update Court' : 'Save Court' ?></span>
+                <span><?= $isEdit ? 'Update Court' : 'Save Court &amp; Set Schedule' ?></span>
             </button>
         </div>
     </form>

@@ -80,6 +80,7 @@ $routes = [
     'admin/dispute_file.php' => ['GET', ['admin'], 400],
     'owner/dashboard.php' => ['GET', ['owner'], 200],
     'owner/actions.php' => ['POST', ['owner'], 403], // Missing CSRF after the role check.
+    'owner/barangays.php' => ['GET', ['owner'], 200],
     'owner/payment_receipt.php' => ['GET', ['owner'], 404],
     'owner/application.php' => ['GET', ['player', 'owner'], 200],
     'owner/application_action.php' => ['POST', ['player'], 403],
@@ -203,10 +204,12 @@ PHP);
     request('notification_read.php', ['role' => 'owner', 'method' => 'POST', 'post' => $markAll, 'suspended' => true], 403);
     request('notification_read.php', ['role' => 'owner', 'method' => 'POST',
         'post' => array_replace($markOne, ['notification_id' => '18446744073709551616'])], 400);
-    foreach (['reservations', 'courts', 'schedule', 'schedules', 'payments'] as $view) {
+    foreach (['reservations', 'courts', 'schedule', 'schedules', 'payments', 'disputes'] as $view) {
         request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => $view]], 404);
     }
-    request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'disputes']], 200);
+    request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'disputes', 'dispute' => '1']], 404);
+    $adminPanel = request('admin/dashboard.php', ['role' => 'admin'], 200);
+    verify(!str_contains($adminPanel['body'], 'view=disputes'), 'Admin navigation omits the Disputes section.');
     foreach (['applications', 'listings', 'users', 'disputes', 'payments', 'platform_rules', 'audit_log', 'settings', 'reports'] as $view) {
         foreach ([null, 'owner', 'player'] as $role) {
             request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
@@ -219,6 +222,8 @@ PHP);
         ], 200);
         verify(str_contains($page['body'], 'Synthetic Applicant')
             && substr_count($page['body'], 'href="application_document.php?id=') === 2
+            && str_contains($page['body'], 'View Business Document') && str_contains($page['body'], 'View Facility Document')
+            && str_contains($page['body'], 'id="application-document-viewer"')
             && !str_contains($page['body'], 'name="barangay_id"')
             && !str_contains($page['body'], 'value="repair_application_assignment"'),
             'Admin can inspect the application and both documents while first-court location remains Owner-selected.');
@@ -227,6 +232,11 @@ PHP);
                 "Only a pending application can show the $action form.");
         }
     }
+    $twoApplications = request('admin/dashboard.php', ['role' => 'admin', 'admin_application' => 'approved',
+        'second_application' => true, 'query' => ['view' => 'applications']], 200)['body'];
+    verify(preg_match('/href="application_document\.php\?id=1"\s+data-view-application-document data-applicant="Synthetic Applicant" data-document-label="Business Document"/', $twoApplications)
+        && preg_match('/href="application_document\.php\?id=8"\s+data-view-application-document data-applicant="Second Applicant" data-document-label="Facility Document"/', $twoApplications),
+        'Document links retain the correct applicant, type, and ID across multiple applications.');
     $emptyLocations = request('admin/dashboard.php', [
         'role' => 'admin', 'query' => ['view' => 'applications'], 'admin_application' => 'pending', 'missing_barangays' => true,
     ], 200);
@@ -262,9 +272,17 @@ PHP);
     verify(str_contains($upcoming, '<strong>4.5</strong> / 5') && str_contains($upcoming, '2 reviews')
         && substr_count($upcoming, 'No ratings yet') === 5, 'Discovery shows eligible ratings and identifies unreviewed courts.');
     $filtered = request('player/dashboard.php', ['role' => 'player', 'preview_courts' => true, 'all_upcoming' => false,
-        'query' => ['view' => 'book', 'date' => '2099-01-01']], 200)['body'];
+        'query' => ['view' => 'book', 'date' => '2099-01-01', 'barangay' => '9']], 200)['body'];
     verify(str_contains($filtered, 'Show All Dates') && str_contains($filtered, 'step=time&amp;court=1&amp;date=2099-01-01'),
         'Date-filtered links keep the selected date for Reserve and offer a return to all dates.');
+    verify(str_contains($filtered, '12 North Court Road'), 'Discovery shows the court street address.');
+    foreach (['time', 'review'] as $step) {
+        $page = request('player/dashboard.php', ['role' => 'player', 'preview_courts' => true,
+            'query' => ['view' => 'book', 'step' => $step, 'court' => '1', 'date' => '2099-01-01']
+                + ($step === 'review' ? ['id' => '100'] : [])], 200)['body'];
+        verify(str_contains($page, '12 North Court Road') && str_contains($page, 'Rizal'),
+            "The $step page displays the physical court location before payment.");
+    }
     verify(str_contains($settings['body'], 'Notification preferences are unavailable'), 'Settings renders its schema upgrade state.');
     $reports = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports']], 200);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');
@@ -286,8 +304,30 @@ PHP);
     $page = request('owner/dashboard.php', $newOwner + ['query' => ['view' => 'courts', 'mode' => 'add']], 200);
     verify(str_contains($page['body'], 'value="create_first_court"')
         && str_contains($page['body'], 'name="barangay_id" required')
-        && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>'),
+        && str_contains($page['body'], '<option value="9">Synthetic Barangay</option>')
+        && str_contains($page['body'], 'Save Court &amp; Set Schedule'),
         'The approved Owner sees the location and first court form.');
+    $courtFields = ['csrf_token' => 'fixture-token', 'court_name' => 'Owner A Court', 'hourly_rate' => '100.00',
+        'barangay_id' => '9', 'address' => '12 Synthetic Court Road'];
+    foreach (['create_first_court' => ['facility_type' => 'Public'], 'create_court' => ['facility_id' => '11']] as $action => $fields) {
+        $fixture = ['role' => 'owner', 'method' => 'POST', 'created_court_id' => 27,
+            'post' => ['action' => $action] + $fields + $courtFields];
+        if ($action === 'create_first_court') $fixture += $newOwner;
+        $created = request('owner/actions.php', $fixture, 200);
+        $response = json_decode($created['body'], true, 512, JSON_THROW_ON_ERROR);
+        parse_str(parse_url($response['redirect'], PHP_URL_QUERY), $destination);
+        verify($created['transaction'] === 'committed' && $destination === ['facility' => '11', 'court' => '27', 'view' => 'schedules', 'mode' => 'add'],
+            'Court creation opens schedule setup for the newly inserted court.');
+        $fixture['post']['hourly_rate'] = 'invalid';
+        $rejected = request('owner/actions.php', $fixture, 400);
+        verify($rejected['writes'] === [] && !str_contains($rejected['body'], 'redirect'), 'A failed save rolls back and sends no redirect.');
+    }
+    $scheduleSetup = request('owner/dashboard.php', ['role' => 'owner', 'created_court_id' => 27,
+        'owner_notice' => 'Owner A Court saved. Set its weekly hours when you’re ready.', 'query' => $destination], 200)['body'];
+    verify(str_contains($scheduleSetup, 'Schedule for Owner A Court') && str_contains($scheduleSetup, 'Owner A Court saved.')
+        && str_contains($scheduleSetup, 'Back to Courts') && str_contains($scheduleSetup, 'name="court_id" value="27"')
+        && str_contains($scheduleSetup, 'id="panel-weekly" class="pr-tab-panel" role="tabpanel" aria-labelledby="tab-weekly">'),
+        'The redirected page opens the selected court’s weekly hours with a saved confirmation.');
     request('owner/actions.php', ['role' => 'player', 'method' => 'POST', 'post' => ['action' => 'create_first_court']], 403);
     request('owner/actions.php', ['role' => 'owner', 'method' => 'POST',
         'post' => ['action' => 'create_first_court', 'csrf_token' => 'fixture-token', 'facility_id' => '21']], 400);
@@ -320,6 +360,33 @@ PHP);
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 11]], 200);
         request('owner/dashboard.php', ['role' => 'owner', 'query' => ['view' => $view, 'facility' => 21]], 404);
     }
+    $courtEdit = request('owner/dashboard.php', ['role' => 'owner', 'query' => [
+        'view' => 'courts', 'facility' => '11', 'mode' => 'edit', 'court' => '12',
+    ]], 200)['body'];
+    verify(str_contains($courtEdit, 'value="12 Synthetic Court Road"') && str_contains($courtEdit, 'value="9" selected'),
+        'Edit Court preselects its own address and barangay.');
+    $facilitySettings = request('owner/dashboard.php', ['role' => 'owner', 'query' => [
+        'view' => 'settings', 'facility' => '11', 'tab' => 'facility',
+    ]], 200)['body'];
+    verify(str_contains($facilitySettings, 'id="stab-facility" aria-selected="true"')
+        && str_contains($facilitySettings, 'data-facility-barangays="barangays.php"')
+        && str_contains($facilitySettings, '<option value="9" selected>Synthetic</option>'),
+        'Facility & Listing opens with the current barangay selected and uses the Sogod catalog.');
+    $catalog = json_decode(request('owner/barangays.php', ['role' => 'owner'], 200)['body'], true, 512, JSON_THROW_ON_ERROR);
+    verify($catalog['barangays'] === [['barangay_id' => 9, 'barangay_name' => 'Synthetic Barangay']], 'The API returns configured Sogod barangays.');
+    request('owner/barangays.php', ['role' => 'owner', 'missing_barangays' => true], 503);
+    request('owner/barangays.php', ['role' => 'owner', 'suspended' => true], 403);
+    $editFacility = ['role' => 'owner', 'method' => 'POST', 'facility_profile' => true, 'post' => [
+        'action' => 'save_facility_profile', 'csrf_token' => 'fixture-token', 'facility_id' => '11',
+        'facility_name' => 'Owner A Facility', 'barangay_id' => '9', 'address' => '10 North Road',
+    ]];
+    $saved = request('owner/actions.php', $editFacility, 200);
+    verify($saved['writes'][0][1] === ['Owner A Facility', 9, '10 North Road', null, null, 11]
+        && str_contains($saved['body'], 'tab=facility'), 'Saving the facility updates its location and returns to Facility & Listing.');
+    $editFacility['post']['barangay_id'] = '99';
+    verify(request('owner/actions.php', $editFacility, 400)['writes'] === [], 'An unknown barangay cannot change a facility.');
+    $editFacility['post']['facility_id'] = '21';
+    verify(request('owner/actions.php', $editFacility, 404)['writes'] === [], 'Owners cannot edit another facility location.');
     $checkoutView = request('owner/dashboard.php', ['role' => 'owner', 'owner_checkout_view' => true,
         'query' => ['view' => 'reservations', 'facility' => 11]], 200)['body'];
     verify(str_contains($checkoutView, 'Deposit Verified') && str_contains($checkoutView, '>Record On-Site Payment</button>')

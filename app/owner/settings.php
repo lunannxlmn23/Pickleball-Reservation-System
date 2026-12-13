@@ -41,15 +41,20 @@ function ownerSaveFacilityProfile(mysqli $db, int $owner, int $facility): array
     }
     $name = ownerText('facility_name', 150);
     $address = ownerText('address', 500);
+    $barangay = null;
+    if (array_key_exists('barangay_id', $_POST)) {
+        $barangay = ownerInteger($_POST['barangay_id']);
+        ownerValidateBarangay($db, $barangay);
+    }
     $contact = trim(postString('contact_number'));
     $description = trim(postString('description'));
     if (($contact !== '' && !preg_match('/\A[+()0-9 .-]{7,20}\z/', $contact))
         || !mb_check_encoding($description, 'UTF-8') || mb_strlen($description) > 2000) {
         throw new OwnerError('Enter a valid contact number and description.', 400);
     }
-    $db->execute_query('UPDATE facilities SET facility_name=?,address=?,contact_number=?,description=? WHERE facility_id=?',
-        [$name,$address,$contact ?: null,$description ?: null,$facility]);
-    $details = [];
+    $db->execute_query('UPDATE facilities SET facility_name=?,barangay_id=COALESCE(?,barangay_id),address=?,contact_number=?,description=? WHERE facility_id=?',
+        [$name,$barangay,$address,$contact ?: null,$description ?: null,$facility]);
+    $details = $barangay === null ? [] : ['barangay_id' => $barangay];
     if (array_key_exists('booking_rules', $_POST)) {
         $rules = is_string($_POST['booking_rules']) ? trim(str_replace(["\r\n", "\r"], "\n", $_POST['booking_rules'])) : null;
         if ($rules === null || !mb_check_encoding($rules, 'UTF-8') || mb_strlen($rules) > 600

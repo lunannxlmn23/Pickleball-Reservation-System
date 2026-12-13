@@ -185,7 +185,8 @@ function playerCourtMedia(array $court, bool $showBadge = true, array $gallery =
             </div>
             <p class="pr-court-loc">
                 <?= pr_icon('map-pin', 'pr-icon pr-icon--sm') ?>
-                <span><?= playerEscape($court['facility_name']) ?><?php if (!empty($court['barangay_name'])): ?> · <?= playerEscape($court['barangay_name']) ?><?php endif; ?><?php if (!empty($court['address'])): ?> · <?= playerEscape($court['address']) ?><?php endif; ?></span>
+                <span><?= playerEscape($court['facility_name']) ?> · <?= !empty($court['barangay_name']) && !empty($court['address'])
+                    ? playerEscape($court['address'] . ' · ' . $court['barangay_name']) : 'Court address unavailable' ?></span>
             </p>
             <?php if (!empty($court['description'])): ?>
                 <p class="pr-small"><?= playerEscape($court['description']) ?></p>
@@ -865,7 +866,8 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         <?php
         $expires = strtotime(($booking['hold_expires_at'] ?? '1970-01-01 00:00:00') . ' UTC');
         $live = $booking['reservation_status'] === 'Held' && $expires > time();
-        $inAppCheckout = $live && (float) $booking['deposit_amount_snapshot'] > 0 && $data['demoAvailable'];
+        $hasCourtLocation = !empty($booking['barangay_name']) && !empty($booking['address']);
+        $inAppCheckout = $live && $hasCourtLocation && (float) $booking['deposit_amount_snapshot'] > 0 && $data['demoAvailable'];
         ?>
 
         <div class="pr-review-columns pr-checkout-columns" <?= $live ? 'data-hold-expires="' . $expires . '"' : '' ?>>
@@ -883,7 +885,9 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 </p>
                 <?php endif; ?>
 
-                <?php if ($live): ?>
+                <?php if ($live && !$hasCourtLocation): ?>
+                    <div class="pr-notice pr-notice--warn"><?= pr_icon('alert-circle') ?><span>Contact the facility for the court address before paying.</span></div>
+                <?php elseif ($live): ?>
                     <?php if ($inAppCheckout): ?>
                         <?php
                         $publicKey = $data['publicTestKey'];

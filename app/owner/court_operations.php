@@ -32,7 +32,7 @@ function ownerLockCourt(mysqli $db, int $ownerId, int $courtId): array
     $facilityId = (int) $target['facility_id'];
     // The facility lock serializes this with booking, reservation, and assignment changes.
     $facility = ownerLockFacility($db, $ownerId, $facilityId);
-    $court = ownerRows($db, 'SELECT court_id, facility_id, court_status, weekly_hours_configured FROM courts
+    $court = ownerRows($db, 'SELECT court_id, facility_id, court_status, weekly_hours_configured, barangay_id, address FROM courts
         WHERE court_id = ? AND facility_id = ? FOR UPDATE', [$courtId, $facilityId])[0] ?? null;
     if ($court === null) {
         throw new OwnerError('Court not available.', 404);
@@ -75,11 +75,29 @@ function ownerFirstFacilityApplication(mysqli $db, int $ownerId, bool $lock = fa
     if (ownerRows($db, 'SELECT facility_owner_id FROM facility_owners WHERE owner_id = ? LIMIT 1' . $assignmentLock, [$ownerId])) {
         return null;
     }
-    return ownerRows($db, "SELECT a.application_id, a.business_name, a.business_address, a.contact_number FROM owner_applications a
+    return ownerRows($db, "SELECT a.application_id, a.business_name, a.contact_number FROM owner_applications a
         WHERE a.user_id = ? AND a.application_status = 'approved' AND " . completeOwnerApplicationCondition() .
         " AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.target_type = 'owner_application'
             AND l.target_id = a.application_id AND l.action_name = 'provision_application_facility')" .
         ($lock ? ' FOR UPDATE OF a' : ''), [$ownerId])[0] ?? null;
+}
+
+function ownerPostedCourtLocation(): array
+{
+    $barangay = ownerInteger($_POST['barangay_id'] ?? null);
+    $address = ownerText('address', 500);
+    if ($barangay === null) {
+        throw new OwnerError('Select a valid court barangay.', 400);
+    }
+    return [$barangay, $address];
+}
+
+function ownerValidateBarangay(mysqli $db, ?int $barangay, bool $firstFacility = false): void
+{
+    // First-court setup serializes the duplicate facility check in this barangay.
+    if ($barangay === null || !ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ?' . ($firstFacility ? ' FOR UPDATE' : ''), [$barangay])) {
+        throw new OwnerError('Select a valid barangay.', 400);
+    }
 }
 
 function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
@@ -90,20 +108,12 @@ function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
     if ($application === null) {
         throw new OwnerError('First facility setup requires an approved application and no previous assignment.', 409);
     }
-    $postedAddress = trim(postString('address'));
-    $address = $postedAddress !== '' ? ownerText('address', 500) : trim((string) ($application['business_address'] ?? ''));
-    if ($address === '' || mb_strlen($address, 'UTF-8') > 500) {
-        throw new OwnerError('Your registered business address is missing. Contact an Admin for assistance.', 400);
-    }
+    [$barangay, $address] = ownerPostedCourtLocation();
     $type = postString('facility_type');
     if (!in_array($type, ['Public', 'Private'], true)) {
         throw new OwnerError('Select the facility classification.', 400);
     }
-    $barangay = ownerInteger($_POST['barangay_id'] ?? null);
-    if ($barangay === null
-        || !ownerRows($db, 'SELECT barangay_id FROM barangays WHERE barangay_id = ? FOR UPDATE', [$barangay])) {
-        throw new OwnerError('Select a valid barangay.', 400);
-    }
+    ownerValidateBarangay($db, $barangay, true);
     $name = $application['business_name'];
     $contact = trim((string) ($application['contact_number'] ?? ''));
     $contactValue = ($contact !== '' && strlen($contact) <= 20) ? $contact : null;
@@ -119,7 +129,7 @@ function ownerCreateFirstCourt(mysqli $db, int $ownerId): array
     ownerAudit($db, $ownerId, 'provision_application_facility', 'owner_application', (int) $application['application_id'],
         ['facility_id' => $facility, 'owner_id' => $ownerId, 'source' => 'owner_first_court']);
     $result = ownerSaveCourt($db, $ownerId, 'create_court', $facility);
-    $result['message'] = 'Facility and first court saved. Your facility is unpublished.';
+    $result['message'] .= ' Your facility is unpublished.';
     return $result;
 }
 
@@ -319,20 +329,32 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     }
     if ($action === 'create_court') {
         ownerLockFacility($db, $ownerId, $id);
+        [$barangay, $address] = ownerPostedCourtLocation();
+        ownerValidateBarangay($db, $barangay);
         $deposit = ownerPostedDeposit($db);
         $status = array_key_exists('court_status', $_POST) ? postString('court_status') : 'Active';
         if (!in_array($status,['Active','Inactive','Maintenance'],true)) {
             throw new OwnerError('Choose a valid court status.',400);
         }
         $uploads = ownerCollectCourtPhotoUploads();
-        $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate, deposit_percent, court_status) VALUES (?, ?, ?, ?, ?)',
-            [$id, $name, $rate, $deposit, $status]);
+        $db->execute_query('INSERT INTO courts (facility_id, court_name, hourly_rate, deposit_percent, court_status, barangay_id, address)
+            VALUES (?, ?, ?, ?, ?, ?, ?)', [$id, $name, $rate, $deposit, $status, $barangay, $address]);
         $newCourtId = (int) $db->insert_id;
         $storedPhotos = ownerSyncCourtPhotos($db, $newCourtId, $uploads);
         ownerAudit($db, $ownerId, $action, 'court', $newCourtId,
-            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit, 'status' => $status]
+            ['name' => $name, 'hourly_rate' => $rate, 'deposit_percent' => $deposit, 'status' => $status,
+                'barangay_id' => $barangay, 'address' => $address]
             + ($storedPhotos ? ['photos_added' => count($storedPhotos)] : []));
-        return ['facility' => $id, 'message' => 'Court created.'];
+        return ['facility' => $id, 'court' => $newCourtId, 'message' => $name . ' saved. Set its weekly hours when you’re ready.'];
+    }
+    $locationChange = [];
+    if (!$statusOnly && (array_key_exists('barangay_id', $_POST) || array_key_exists('address', $_POST))) {
+        [$barangay, $address] = ownerPostedCourtLocation();
+        ownerValidateBarangay($db, $barangay);
+        if ($barangay !== (int) $court['barangay_id'] || $address !== $court['address']) {
+            $locationChange = ['barangay_id' => $barangay, 'address' => $address,
+                'previous_barangay_id' => $court['barangay_id'], 'previous_address' => $court['address']];
+        }
     }
     $changeDeposit = array_key_exists('deposit_percent', $_POST);
     $deposit = $changeDeposit ? ownerPostedDeposit($db) : null;
@@ -377,6 +399,17 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
     if ($changeDeposit) {
         $db->execute_query('UPDATE courts SET deposit_percent = ? WHERE court_id = ?', [$deposit, $id]);
     }
+    if ($locationChange) {
+        $db->execute_query('UPDATE courts SET barangay_id = ?, address = ? WHERE court_id = ?', [$barangay, $address, $id]);
+        $affected = ownerRows($db, "SELECT r.player_id, r.booking_reference FROM court_schedules s
+            JOIN reservations r ON r.active_schedule_id = s.schedule_id
+            WHERE s.court_id = ? AND s.end_time > UTC_TIMESTAMP()
+              AND (r.reservation_status <> 'Held' OR r.hold_expires_at > UTC_TIMESTAMP() OR " . RESERVATION_HOLD_PROTECTED . ')', [$id]);
+        foreach ($affected as $booking) {
+            notifyUser($db, (int) $booking['player_id'],
+                'The court location for reservation ' . $booking['booking_reference'] . ' changed. Check your reservation details for the updated address.');
+        }
+    }
     $storedPhotos = [];
     $removePhotoIds = is_array($_POST['remove_photo_ids'] ?? null) ? $_POST['remove_photo_ids'] : [];
     if (!$statusOnly) {
@@ -391,6 +424,7 @@ function ownerSaveCourt(mysqli $db, int $ownerId, string $action, int $id): arra
         'previous_status' => $court['court_status'], 'status' => $status, 'disable_mode' => $mode, 'cancelled' => $cancelled,
         'regenerated' => $regenerated]
         + ($changeDeposit ? ['deposit_percent' => $deposit] : [])
+        + $locationChange
         + ($storedPhotos ? ['photos_added' => count($storedPhotos)] : [])
         + ($removePhotoIds ? ['photos_removed' => count($removePhotoIds)] : []));
     return ['facility' => (int) $court['facility_id'], 'message' => $cancelled
