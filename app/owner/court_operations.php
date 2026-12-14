@@ -32,12 +32,57 @@ function ownerLockCourt(mysqli $db, int $ownerId, int $courtId): array
     $facilityId = (int) $target['facility_id'];
     // The facility lock serializes this with booking, reservation, and assignment changes.
     $facility = ownerLockFacility($db, $ownerId, $facilityId);
-    $court = ownerRows($db, 'SELECT court_id, facility_id, court_status, weekly_hours_configured, barangay_id, address FROM courts
+    $court = ownerRows($db, 'SELECT court_id, facility_id, court_status, weekly_hours_configured, barangay_id, address, court_name FROM courts
         WHERE court_id = ? AND facility_id = ? FOR UPDATE', [$courtId, $facilityId])[0] ?? null;
     if ($court === null) {
         throw new OwnerError('Court not available.', 404);
     }
     return $court + ['listing_status' => $facility['listing_status']];
+}
+
+function ownerDeleteCourt(mysqli $db, int $ownerId, int $courtId): array
+{
+    $court = ownerLockCourt($db, $ownerId, $courtId);
+    if (!in_array($court['listing_status'], ['Active', 'Pending Approval'], true)) {
+        throw new OwnerError('An Admin must reinstate this facility before a court can be deleted.', 409);
+    }
+
+    $reservation = ownerRows($db, 'SELECT r.reservation_id FROM court_schedules s
+        JOIN reservations r ON r.schedule_id = s.schedule_id
+        WHERE s.court_id = ? LIMIT 1 FOR UPDATE', [$courtId]);
+    if ($reservation) {
+        throw new OwnerError('This court has reservation records. Set it to Inactive to keep its booking history.', 409);
+    }
+
+    $photos = array_column(ownerCourtPhotosByCourt($db, [$courtId])[$courtId] ?? [], 'photo_path');
+    if (ownerHasCourtPhotoColumn($db)) {
+        $legacyPhoto = ownerRows($db, 'SELECT photo_path FROM courts WHERE court_id = ?', [$courtId])[0]['photo_path'] ?? null;
+        if ($legacyPhoto !== null) {
+            $photos[] = $legacyPhoto;
+        }
+    }
+    $photoPrefix = 'assets/uploads/courts/court_' . $courtId . '_';
+    $photos = array_values(array_unique(array_filter($photos, static fn (string $path): bool => str_starts_with($path, $photoPrefix))));
+
+    try {
+        $db->execute_query('DELETE FROM court_date_hours WHERE court_id = ?', [$courtId]);
+        $db->execute_query('DELETE FROM court_weekly_hours WHERE court_id = ?', [$courtId]);
+        $db->execute_query('DELETE FROM court_schedules WHERE court_id = ?', [$courtId]);
+        $db->execute_query('DELETE FROM courts WHERE court_id = ?', [$courtId]);
+    } catch (mysqli_sql_exception $error) {
+        if ($error->getCode() === 1451) {
+            throw new OwnerError('This court is linked to existing records. Set it to Inactive to keep those records.', 409);
+        }
+        throw $error;
+    }
+
+    $facilityId = (int) $court['facility_id'];
+    ownerAudit($db, $ownerId, 'delete_court', 'court', $courtId, [
+        'facility_id' => $facilityId,
+        'name' => $court['court_name'],
+        'previous_status' => $court['court_status'],
+    ]);
+    return ['facility' => $facilityId, 'deleted_photo_paths' => $photos, 'message' => 'Court deleted.'];
 }
 
 function ownerSavePaymentInstructions(mysqli $db, int $ownerId, int $facilityId): array
