@@ -257,6 +257,9 @@ PHP);
         && str_contains($playerHome, 'action="../logout.php" method="post"'), 'The Player starts in discovery with tab navigation and POST sign out.');
     $settings = request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'settings']], 200);
     $preview = request('player/dashboard.php', ['role' => 'player', 'query' => ['view' => 'dashboard'], 'preview_courts' => true], 200)['body'];
+    verify(preg_match('/<h1 class="pr-page-title">Player Dashboard<\/h1>.*aria-label="Booking activity".*id="player-today-courts"/s', $preview) === 1
+        && substr_count($preview, 'aria-label="Booking activity"') === 1,
+        'The Player overview shows the booking summary once, above available courts.');
     verify(substr_count($preview, 'data-court-preview') === 5 && !str_contains($preview, 'Preview Court 6')
         && str_contains($preview, 'step=review&amp;court=1&amp;id=101')
         && preg_match('/href="dashboard\.php\?view=book"[^>]*>\s*View All Courts/', $preview),
