@@ -22,6 +22,22 @@ function adminDate(?string $value, string $format = 'M j, Y g:i A'): string
         ->setTimezone(new DateTimeZone('Asia/Manila'))->format($format) : '—';
 }
 
+function adminRecordTime(?string $value): void
+{
+    if (!$value) {
+        echo '<span class="pr-muted">—</span>';
+        return;
+    }
+    $time = new DateTimeImmutable($value, new DateTimeZone('UTC'));
+    $local = $time->setTimezone(new DateTimeZone('Asia/Manila'));
+    ?>
+    <time class="pr-admin-record-time" datetime="<?= h($time->format(DATE_ATOM)) ?>">
+        <span><?= h($local->format('M j, Y')) ?></span>
+        <span class="pr-small"><?= h($local->format('g:i A')) ?></span>
+    </time>
+    <?php
+}
+
 function adminBadge(string $value): string
 {
     $class = match ($value) {
@@ -48,22 +64,22 @@ function adminTable(array $data, array $headings, array $params, callable $rende
     $windowEnd = min($pages, $page + 1);
     ?>
     <div class="pr-table-wrap">
-        <table class="pr-table pr-table--compact">
-            <thead>
-                <tr>
+        <table class="pr-table pr-table--compact" role="table">
+            <thead role="rowgroup">
+                <tr role="row">
                     <?php foreach ($headings as $heading): ?>
-                        <th scope="col"><?= h($heading) ?></th>
+                        <th scope="col" role="columnheader"><?= h($heading) ?></th>
                     <?php endforeach; ?>
                 </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
                 <?php if (!$data['rows']): ?>
-                    <tr>
-                        <td colspan="<?= count($headings) ?>" style="text-align:center;padding:36px 20px;color:var(--pr-muted);"><?= h($empty) ?></td>
+                    <tr role="row" class="pr-admin-empty-row">
+                        <td role="cell" colspan="<?= count($headings) ?>"><?= h($empty) ?></td>
                     </tr>
                 <?php endif; ?>
                 <?php foreach ($data['rows'] as $row): ?>
-                    <tr><?php $render($row); ?></tr>
+                    <tr role="row"><?php $render($row); ?></tr>
                 <?php endforeach; ?>
             </tbody>
         </table>
@@ -241,7 +257,7 @@ $adminMeta = [
     'applications' => ['Owner Applications', 'Check owner requests and uploaded documents.'],
     'listings' => ['Facility Listings', 'View facilities, change status, and manage owners.'],
     'users' => ['Users', 'View and manage player, owner, and admin accounts.'],
-    'platform_rules' => ['Platform Rules', 'Set booking hold time, deposit limits, and grace periods.'],
+    'platform_rules' => ['Platform Rules', 'Set deposit limits, grace periods, and dispute and refund deadlines.'],
     'audit_log' => ['Audit Log', 'See a record of past admin and owner actions.'],
     'settings' => ['Settings', 'Update your name, email, and password.'],
     'reports' => ['Reviews & Reports', 'Check reported reviews and choose whether to hide or keep them.'],
@@ -261,12 +277,11 @@ if ($facilityDetail !== null) {
     <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg">
     <link rel="stylesheet" href="../assets/css/dashboard.css">
     <?php if ($account !== null): ?>
-        <link rel="stylesheet" href="../assets/css/dashboard-workspace.css?v=2">
+        <link rel="stylesheet" href="../assets/css/dashboard-workspace.css?v=3">
     <?php endif; ?>
     <style>
         .admin-inline-form { display: inline-flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
         .admin-stack-form { display: grid; gap: 12px; }
-        .pr-application-documents { display: grid; gap: 6px; justify-items: start; }
         .pr-document-viewer { width: min(880px, calc(100% - 24px)); }
         .pr-document-preview { text-align: center; }
         .pr-document-preview img { display: block; margin: auto; max-width: 100%; max-height: 64vh; object-fit: contain; }
@@ -276,10 +291,6 @@ if ($facilityDetail !== null) {
         .facility-review-bar { padding: 16px 22px; border-bottom: 1px solid var(--pr-border); background: var(--pr-surface-subtle); display: grid; gap: 12px; }
         .admin-dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
         .admin-dashboard-grid > .pr-card { margin-bottom: 0; }
-        .audit-details-list { display: flex; flex-direction: column; gap: 4px; line-height: 1.45; }
-        .audit-detail-item { color: var(--pr-text-2, var(--pr-muted)); }
-        .audit-detail-label { font-weight: 600; color: var(--pr-text); }
-        .audit-settings-grid { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; }
         @media (max-width: 1024px) { .admin-dashboard-grid { grid-template-columns: 1fr; } }
     </style>
 </head>
@@ -313,6 +324,48 @@ if ($facilityDetail !== null) {
             </div>
 
         <?php elseif ($view === 'dashboard' && isset($metrics, $overview, $latestApplications)): ?>
+
+            <section class="pr-metrics pr-workspace-metrics" aria-label="Platform governance overview">
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Registered Players</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= number_format((int) $overview['players']) ?></p>
+                        <p class="pr-metric-sub"><?= number_format((int) $metrics['users']) ?> total platform accounts</p>
+                    </div>
+                </article>
+
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Pending Applications</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= number_format((int) $overview['pending']) ?></p>
+                        <p class="pr-metric-sub">Awaiting document verification</p>
+                    </div>
+                </article>
+
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Published Facilities</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= number_format((int) $overview['live']) ?></p>
+                        <p class="pr-metric-sub"><?= number_format((int) $metrics['active_courts']) ?> active courts platform-wide</p>
+                    </div>
+                </article>
+
+                <article class="pr-metric-card">
+                    <div class="pr-metric-top">
+                        <span class="pr-metric-label">Reviews &amp; Reports</span>
+                    </div>
+                    <div>
+                        <p class="pr-metric-value"><?= $overview['reports'] === null ? 'Unavailable' : number_format((int) $overview['reports']) ?></p>
+                        <p class="pr-metric-sub">Open reports awaiting moderation</p>
+                    </div>
+                </article>
+            </section>
 
             <div class="admin-dashboard-grid">
                 <section class="pr-card pr-workspace-focus">
@@ -416,48 +469,6 @@ if ($facilityDetail !== null) {
                     <?php endif; ?>
                 </section>
             </div>
-
-            <section class="pr-metrics pr-workspace-metrics" aria-label="Platform governance overview">
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Registered Players</span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= number_format((int) $overview['players']) ?></p>
-                        <p class="pr-metric-sub"><?= number_format((int) $metrics['users']) ?> total platform accounts</p>
-                    </div>
-                </article>
-
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Pending Applications</span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= number_format((int) $overview['pending']) ?></p>
-                        <p class="pr-metric-sub">Awaiting document verification</p>
-                    </div>
-                </article>
-
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Published Facilities</span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= number_format((int) $overview['live']) ?></p>
-                        <p class="pr-metric-sub"><?= number_format((int) $metrics['active_courts']) ?> active courts platform-wide</p>
-                    </div>
-                </article>
-
-                <article class="pr-metric-card">
-                    <div class="pr-metric-top">
-                        <span class="pr-metric-label">Reviews &amp; Reports</span>
-                    </div>
-                    <div>
-                        <p class="pr-metric-value"><?= $overview['reports'] === null ? 'Unavailable' : number_format((int) $overview['reports']) ?></p>
-                        <p class="pr-metric-sub">Open reports awaiting moderation</p>
-                    </div>
-                </article>
-            </section>
 
         <?php elseif ($view === 'users' && isset($users)): ?>
             <?php
@@ -619,32 +630,44 @@ if ($facilityDetail !== null) {
                 </nav>
             <?php endif; ?>
 
-            <section class="pr-card">
+            <section class="pr-card pr-admin-records pr-admin-applications" aria-labelledby="admin-applications-title">
                 <div class="pr-card-head">
                     <div style="display:flex;align-items:center;gap:10px;">
-                        <h2 class="pr-card-title">Applications</h2>
+                        <h2 class="pr-card-title" id="admin-applications-title">Applications</h2>
                         <span class="pr-count-pill"><?= number_format((int) $applications['total']) ?> Total</span>
                     </div>
                 </div>
                 <?php adminTable($applications, ['Applicant', 'Submitted', 'Business Details', 'Documents', 'Status'], $params, static function ($row) use (&$appDialogs) {
                     $appId = (int) $row['application_id'];
                     ?>
-                    <td>
+                    <td role="cell" class="pr-admin-applicant">
                         <div class="pr-cell-entity">
-                            <span class="pr-cell-avatar"><?= pr_icon('user', 'pr-icon pr-icon--sm') ?></span>
                             <div>
-                                <a href="?view=applications&amp;application=<?= $appId ?>"><strong><?= h($row['fullname']) ?></strong></a>
-                                <span class="pr-cell-sub pr-mono">@<?= h($row['username']) ?> · <?= h($row['email']) ?></span>
+                                <a class="pr-admin-applicant-link" href="?view=applications&amp;application=<?= $appId ?>"><strong><?= h($row['fullname']) ?></strong></a>
+                                <span class="pr-cell-sub">@<?= h($row['username']) ?></span>
+                                <span class="pr-cell-sub"><?= h($row['email']) ?></span>
                             </div>
                         </div>
                     </td>
-                    <td class="pr-mono"><?= h(adminDate($row['application_date'])) ?></td>
-                    <td>
-                        <strong><?= h($row['business_name'] ?? 'Legacy application') ?></strong>
-                        <span class="pr-cell-sub"><?= h(ucfirst((string) ($row['business_type'] ?? '—'))) ?> · <?= h($row['business_address'] ?? '—') ?></span>
-                        <span class="pr-cell-sub pr-mono"><?= h($row['contact_number'] ?? '—') ?></span>
+                    <td role="cell">
+                        <span class="pr-admin-cell-label" aria-hidden="true">Submitted</span>
+                        <?php adminRecordTime($row['application_date']); ?>
                     </td>
-                    <td>
+                    <td role="cell" class="pr-admin-business">
+                        <span class="pr-admin-cell-label" aria-hidden="true">Business Details</span>
+                        <strong><?= h($row['business_name'] ?? 'Legacy application') ?></strong>
+                        <?php if (!empty($row['business_type'])): ?>
+                            <span class="pr-cell-sub"><?= h(ucfirst($row['business_type'])) ?></span>
+                        <?php endif; ?>
+                        <?php if (!empty($row['business_address'])): ?>
+                            <span class="pr-cell-sub"><?= h($row['business_address']) ?></span>
+                        <?php endif; ?>
+                        <?php if (!empty($row['contact_number'])): ?>
+                            <span class="pr-cell-sub pr-mono"><?= h($row['contact_number']) ?></span>
+                        <?php endif; ?>
+                    </td>
+                    <td role="cell" class="pr-admin-documents">
+                        <span class="pr-admin-cell-label" aria-hidden="true">Documents</span>
                         <?php $documents = json_decode($row['documents'] ?? '{}', true); ?>
                         <?php if (!$documents): ?>
                             <span class="pr-muted">—</span>
@@ -652,7 +675,7 @@ if ($facilityDetail !== null) {
                             <div class="pr-application-documents">
                             <?php foreach (['business' => 'Business Document', 'facility' => 'Facility Document'] as $type => $label): ?>
                                 <?php if (empty($documents[$type])) continue; ?>
-                                    <a class="pr-btn pr-btn--secondary pr-btn--sm" href="application_document.php?id=<?= (int) $documents[$type] ?>"
+                                    <a class="pr-admin-document-link" href="application_document.php?id=<?= (int) $documents[$type] ?>"
                                        data-view-application-document data-applicant="<?= h($row['fullname']) ?>" data-document-label="<?= h($label) ?>"
                                        aria-label="<?= h('View ' . $label . ' for ' . $row['fullname']) ?>">
                                         <?= pr_icon('file-text', 'pr-icon pr-icon--sm') ?>
@@ -662,7 +685,8 @@ if ($facilityDetail !== null) {
                             </div>
                         <?php endif; ?>
                     </td>
-                    <td>
+                    <td role="cell" class="pr-admin-application-status">
+                        <span class="pr-admin-cell-label" aria-hidden="true">Status</span>
                         <?= adminBadge($row['application_status']) ?>
                         <?php if ($row['application_status'] === 'pending'): ?>
                             <?php $appDialogs[] = ['type' => 'reject', 'row' => $row]; ?>
@@ -928,23 +952,7 @@ if ($facilityDetail !== null) {
 
                         <div class="pr-form-section">
                             <div class="pr-form-section-head">
-                                <h3 class="pr-form-section-title">1. Hold &amp; Cancellation Timing</h3>
-                            </div>
-                            <div class="pr-form-grid-2">
-                                <label class="pr-field">
-                                    <span>Unpaid Slot Hold (minutes)</span>
-                                    <input class="pr-input pr-mono" type="number" name="slot_hold_minutes" min="1" max="60" required value="<?= h($platformSettings['slot_hold_minutes'] ?? '15') ?>">
-                                </label>
-                                <label class="pr-field">
-                                    <span>Free-Cancellation Window (hours)</span>
-                                    <input class="pr-input pr-mono" type="number" name="cancellation_window_hours" min="0" max="720" required value="<?= h($platformSettings['cancellation_window_hours'] ?? '24') ?>">
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="pr-form-section">
-                            <div class="pr-form-section-head">
-                                <h3 class="pr-form-section-title">2. Deposit Bounds</h3>
+                                <h3 class="pr-form-section-title">1. Deposit Bounds</h3>
                             </div>
                             <div class="pr-form-grid-2">
                                 <label class="pr-field">
@@ -964,7 +972,7 @@ if ($facilityDetail !== null) {
 
                         <div class="pr-form-section">
                             <div class="pr-form-section-head">
-                                <h3 class="pr-form-section-title">3. Attendance, Disputes &amp; Refunds</h3>
+                                <h3 class="pr-form-section-title">2. Attendance, Disputes &amp; Refunds</h3>
                             </div>
                             <div class="pr-form-grid-2">
                                 <?php foreach ([
