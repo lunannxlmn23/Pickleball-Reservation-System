@@ -383,6 +383,35 @@ PHP);
     ]], 200)['body'];
     verify(str_contains($courtEdit, 'value="12 Synthetic Court Road"') && str_contains($courtEdit, 'value="9" selected'),
         'Edit Court preselects its own address and barangay.');
+    $courtList = request('owner/dashboard.php', ['role' => 'owner', 'court_delete_fixture' => true,
+        'query' => ['view' => 'courts', 'facility' => 11]], 200)['body'];
+    verify(str_contains($courtList, 'data-dialog-open="delete-court-modal-12"')
+        && str_contains($courtList, 'name="action" value="delete_court"')
+        && str_contains($courtList, 'name="court_id" value="12"'),
+        'The court list renders the confirmation dialog and submits the selected court.');
+    $deleteCourt = ['role' => 'owner', 'method' => 'POST', 'court_delete_fixture' => true, 'post' => [
+        'action' => 'delete_court', 'court_id' => '12', 'csrf_token' => 'fixture-token',
+    ]];
+    $deletedCourt = request('owner/actions.php', $deleteCourt, 200);
+    verify($deletedCourt['transaction'] === 'committed'
+        && array_column(array_slice($deletedCourt['writes'], 0, 4), 0) === [
+            'DELETE FROM court_date_hours WHERE court_id = ?', 'DELETE FROM court_weekly_hours WHERE court_id = ?',
+            'DELETE FROM court_schedules WHERE court_id = ?', 'DELETE FROM courts WHERE court_id = ?',
+        ] && array_column(array_slice($deletedCourt['writes'], 0, 4), 1) === [[12], [12], [12], [12]]
+        && array_slice($deletedCourt['writes'][4][1], 0, 4) === [1, 'delete_court', 'court', 12]
+        && json_decode($deletedCourt['body'], true)['redirect'] === 'dashboard.php?facility=11&view=courts',
+        'Deleting a court clears its schedules and calendar, audits the change, and returns to the same facility.');
+    foreach (['court_reservation_history' => 409, 'court_delete_fk_conflict' => 409, 'audit_fails' => 500] as $condition => $status) {
+        $failure = request('owner/actions.php', $deleteCourt + [$condition => true], $status);
+        verify($failure['writes'] === [] && $failure['transaction'] === 'rolled back',
+            "A failed court deletion ($condition) must roll back all writes.");
+    }
+    foreach (['court_id' => ['22', 404], 'csrf_token' => ['wrong', 403]] as $field => [$value, $status]) {
+        $invalidDelete = $deleteCourt;
+        $invalidDelete['post'][$field] = $value;
+        $failure = request('owner/actions.php', $invalidDelete, $status);
+        verify($failure['writes'] === [], "Court deletion must reject invalid $field without writing.");
+    }
     $facilitySettings = request('owner/dashboard.php', ['role' => 'owner', 'query' => [
         'view' => 'settings', 'facility' => '11', 'tab' => 'facility',
     ]], 200)['body'];
@@ -405,6 +434,11 @@ PHP);
     verify(request('owner/actions.php', $editFacility, 400)['writes'] === [], 'An unknown barangay cannot change a facility.');
     $editFacility['post']['facility_id'] = '21';
     verify(request('owner/actions.php', $editFacility, 404)['writes'] === [], 'Owners cannot edit another facility location.');
+    $ownerOverview = request('owner/dashboard.php', ['role' => 'owner', 'owner_checkout_view' => true,
+        'query' => ['view' => 'dashboard', 'facility' => 11]], 200)['body'];
+    verify(preg_match('/pr-workspace-facility.*aria-label="Facility overview metrics".*<h2 class="pr-card-title">Recent Reservations<\/h2>/s', $ownerOverview) === 1
+        && substr_count($ownerOverview, 'aria-label="Facility overview metrics"') === 1,
+        'The Owner overview shows the metrics once, between the facility banner and recent reservations.');
     $checkoutView = request('owner/dashboard.php', ['role' => 'owner', 'owner_checkout_view' => true,
         'query' => ['view' => 'reservations', 'facility' => 11]], 200)['body'];
     verify(str_contains($checkoutView, 'Deposit Verified') && str_contains($checkoutView, '>Record On-Site Payment</button>')

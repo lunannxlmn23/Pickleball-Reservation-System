@@ -80,6 +80,7 @@ runAuthPost(static function (): void {
             'create_court' => ['facility_id', 'court_name', 'hourly_rate', 'deposit_percent', 'court_status', 'barangay_id', 'address'],
             'edit_court' => ['court_id', 'court_name', 'hourly_rate', 'court_status', 'disable_mode', 'disable_reason', 'deposit_percent', 'remove_photo_ids', 'barangay_id', 'address'],
             'set_court_status' => ['court_id', 'court_status'],
+            'delete_court' => ['court_id'],
             'save_weekly_hours' => ['court_id', 'weekly'],
             'save_date_hours' => ['court_id', 'local_date', 'opens', 'closes'],
             'remove_date_hours' => ['court_id', 'local_date'],
@@ -130,6 +131,7 @@ runAuthPost(static function (): void {
             $context = match ($action) {
                 'create_first_court' => ownerCreateFirstCourt($db, $ownerId),
                 'create_court', 'edit_court', 'set_court_status' => ownerSaveCourt($db, $ownerId, $action, $id),
+                'delete_court' => ownerDeleteCourt($db, $ownerId, $id),
                 'save_weekly_hours', 'save_date_hours', 'remove_date_hours' => ownerSaveCalendar($db, $ownerId, $action, $id),
                 'save_no_show_grace' => ownerSaveGrace($db, $ownerId, $id),
                 'save_payment_instructions' => ownerSavePaymentInstructions($db, $ownerId, $id),
@@ -144,6 +146,11 @@ runAuthPost(static function (): void {
             throw $error;
         }
 
+        foreach ($context['deleted_photo_paths'] ?? [] as $photoPath) {
+            ownerDeleteCourtPhotoFile($photoPath);
+        }
+        unset($context['deleted_photo_paths']);
+
         $message = match ($action) {
             'create_schedule' => 'Schedule created.',
             'block_schedule' => 'Schedule blocked.',
@@ -154,7 +161,7 @@ runAuthPost(static function (): void {
         unset($context['message']);
         $context['view'] = match ($action) {
             'record_refund' => 'refunds_due',
-            'edit_court', 'set_court_status' => 'courts',
+            'edit_court', 'set_court_status', 'delete_court' => 'courts',
             'create_first_court', 'create_court' => 'schedules',
             'save_no_show_grace', 'save_payment_instructions', 'save_facility_profile' => 'settings',
             'publish_listing' => 'settings',

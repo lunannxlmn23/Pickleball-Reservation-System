@@ -665,6 +665,50 @@ if ($view === 'courts' && $mode === 'add') {
                     </div>
                 </div>
 
+                <?php if ($view === 'dashboard'): ?>
+                    <section class="pr-metrics pr-workspace-metrics" aria-label="Facility overview metrics">
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Total Reservations</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['total']) ?></p>
+                                <p class="pr-metric-sub">Across assigned facilities</p>
+                            </div>
+                        </article>
+
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Active Bookings</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['active']) ?></p>
+                                <p class="pr-metric-sub">Active sessions not yet ended</p>
+                            </div>
+                        </article>
+
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Unique Players</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['players']) ?></p>
+                                <p class="pr-metric-sub">Distinct Players with bookings</p>
+                            </div>
+                        </article>
+
+                        <article class="pr-metric-card">
+                            <div class="pr-metric-top">
+                                <span class="pr-metric-label">Available Courts</span>
+                            </div>
+                            <div>
+                                <p class="pr-metric-value"><?= number_format((int) $portfolio['available']) ?> / <?= number_format((int) $portfolio['courts']) ?></p>
+                                <p class="pr-metric-sub"><?= number_format((int) $portfolio['active_courts']) ?> active · Bookable next 30 days</p>
+                            </div>
+                        </article>
+                    </section>
+                <?php endif; ?>
+
                 <?php if ($facility['listing_status'] === 'Pending Approval' && $view !== 'settings'): ?>
                     <div class="pr-notice pr-notice--info" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
                         <span style="display:inline-flex;align-items:center;gap:10px;">
@@ -693,7 +737,6 @@ if ($view === 'courts' && $mode === 'add') {
                 <?php endif; ?>
 
                 <?php if ($view === 'dashboard'): ?>
-
                     <?php if ((int) $metrics['receipts_due'] > 0 || (int) $metrics['results_due'] > 0): ?>
                         <div class="pr-notice pr-notice--warn" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
                             <span style="display:inline-flex;align-items:center;gap:10px;">
@@ -780,48 +823,6 @@ if ($view === 'courts' && $mode === 'add') {
                                 5
                             ); ?>
                         <?php endif; ?>
-                    </section>
-
-                    <section class="pr-metrics pr-workspace-metrics" aria-label="Facility overview metrics">
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Total Reservations</span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['total']) ?></p>
-                                <p class="pr-metric-sub">Across assigned facilities</p>
-                            </div>
-                        </article>
-
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Active Bookings</span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['active']) ?></p>
-                                <p class="pr-metric-sub">Active sessions not yet ended</p>
-                            </div>
-                        </article>
-
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Unique Players</span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['players']) ?></p>
-                                <p class="pr-metric-sub">Distinct Players with bookings</p>
-                            </div>
-                        </article>
-
-                        <article class="pr-metric-card">
-                            <div class="pr-metric-top">
-                                <span class="pr-metric-label">Available Courts</span>
-                            </div>
-                            <div>
-                                <p class="pr-metric-value"><?= number_format((int) $portfolio['available']) ?> / <?= number_format((int) $portfolio['courts']) ?></p>
-                                <p class="pr-metric-sub"><?= number_format((int) $portfolio['active_courts']) ?> active · Bookable next 30 days</p>
-                            </div>
-                        </article>
                     </section>
 
                 <?php elseif ($view === 'courts' && $mode === 'add'): ?>
@@ -1008,6 +1009,11 @@ if ($view === 'courts' && $mode === 'add') {
                                                         <button type="button" class="pr-action-icon pr-action-icon--edit" data-dialog-open="edit-court-modal-<?= $cId ?>" title="Edit Court" aria-label="Edit <?= ownerEscape($court['court_name']) ?>">
                                                             <?= pr_icon('edit') ?>
                                                         </button>
+                                                        <?php if ($canManage): ?>
+                                                            <button type="button" class="pr-action-icon pr-action-icon--danger" data-dialog-open="delete-court-modal-<?= $cId ?>" title="Delete Court" aria-label="Delete <?= ownerEscape($court['court_name']) ?>">
+                                                                <?= pr_icon('trash') ?>
+                                                            </button>
+                                                        <?php endif; ?>
                                                     </div>
                                                 </td>
                                             </tr>
@@ -1112,6 +1118,26 @@ if ($view === 'courts' && $mode === 'add') {
                                         <?php ownerCourtForm($facilityId, $depositBounds, $court, $facility, null, null, $courtBarangays, true, $courtPhotosByCourt[$cId] ?? []); ?>
                                     </div>
                                 </dialog>
+
+                                <?php if ($canManage): ?>
+                                    <dialog id="delete-court-modal-<?= $cId ?>" class="pr-dialog" aria-labelledby="delete-court-title-<?= $cId ?>" aria-describedby="delete-court-description-<?= $cId ?>">
+                                        <div class="pr-dialog-head">
+                                            <h2 id="delete-court-title-<?= $cId ?>">Delete Court</h2>
+                                            <button type="button" class="pr-dialog-close" data-dialog-close aria-label="Close dialog"><?= pr_icon('x') ?></button>
+                                        </div>
+                                        <form method="post" action="actions.php" data-owner-action>
+                                            <?php ownerActionFields('delete_court', 'court_id', $cId); ?>
+                                            <div class="pr-dialog-body">
+                                                <?php ownerFormFeedback(); ?>
+                                                <p id="delete-court-description-<?= $cId ?>">Permanently delete <strong><?= ownerEscape($court['court_name']) ?></strong>, including its schedule and photos? Courts with reservation records can be set to Inactive instead.</p>
+                                            </div>
+                                            <div class="pr-dialog-foot">
+                                                <button type="button" class="pr-btn pr-btn--secondary" data-dialog-close autofocus>Cancel</button>
+                                                <button type="submit" class="pr-btn pr-btn--danger-solid">Delete Court</button>
+                                            </div>
+                                        </form>
+                                    </dialog>
+                                <?php endif; ?>
                             <?php endforeach; ?>
                         <?php endif; ?>
                     </section>
@@ -2413,6 +2439,7 @@ if ($view === 'courts' && $mode === 'add') {
             create_court: ['Court Added Successfully', 'Court Could Not Be Added'],
             create_first_court: ['Court Added Successfully', 'Court Could Not Be Added'],
             edit_court: ['Court Updated Successfully', 'Court Could Not Be Updated'],
+            delete_court: ['Court Deleted', 'Court Could Not Be Deleted'],
             set_court_status: ['Court Status Updated', 'Could Not Update Court Status'],
             save_weekly_hours: ['Weekly Schedule Saved', 'Schedule Could Not Be Saved'],
             save_date_hours: ['Special Date Saved', 'Special Date Could Not Be Saved'],

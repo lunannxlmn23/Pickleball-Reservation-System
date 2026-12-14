@@ -76,6 +76,7 @@ if (!function_exists('pr_icon')) {
             'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
             'unlock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2.1"/>',
             'edit' => '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5Z"/>',
+            'trash' => '<path d="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3M10 10v6m4-6v6"/>',
             'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
             'zap' => '<path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12L13 2Z"/>',
             'smartphone' => '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18h2"/>',

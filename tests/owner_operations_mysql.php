@@ -172,6 +172,24 @@ try {
     expect((int) $updatedFacility['barangay_id'] === $north && $updatedFacility['address'] === '20 Facility Road'
         && $bookingAfterFacilityEdit['address'] === '23 West Road' && $bookingAfterFacilityEdit['barangay_name'] === "West $nonce",
         'Saving the facility profile updates its barangay while reservations keep the court location.');
+
+    denied(404, fn () => ownerDeleteCourt($db, $owner, $courts['b']));
+    denied(409, fn () => ownerDeleteCourt($db, $owner, $court));
+    expect(reservationStatus($db, $originalBooking) === 'Cancelled', 'Deleting a court must preserve even cancelled bookings.');
+    $day = $tomorrow->format('Y-m-d');
+    $db->execute_query('INSERT INTO court_weekly_hours (court_id, weekday, opens_minute, closes_minute) VALUES (?, 1, 600, 660)', [$adjacent]);
+    $db->execute_query('INSERT INTO court_date_hours (court_id, local_date) VALUES (?, ?)', [$adjacent, $day]);
+    $db->execute_query('INSERT INTO court_schedules (court_id, start_time, end_time) VALUES (?, ?, ?)',
+        [$adjacent, ownerUtc($tomorrow->setTime(10, 0)), ownerUtc($tomorrow->setTime(11, 0))]);
+    $photo = "assets/uploads/courts/court_{$adjacent}_1234.jpg";
+    $db->execute_query('INSERT INTO court_photos (court_id, photo_path) VALUES (?, ?)', [$adjacent, $photo]);
+    $deletion = ownerDeleteCourt($db, $owner, $adjacent);
+    foreach (['courts', 'court_schedules', 'court_weekly_hours', 'court_date_hours', 'court_photos'] as $table) {
+        expect(!ownerRows($db, "SELECT court_id FROM $table WHERE court_id = ?", [$adjacent]), "$table must no longer reference the deleted court.");
+    }
+    expect($deletion['facility'] === $facility && $deletion['deleted_photo_paths'] === [$photo]
+        && (int) auditCount($db, $owner, 'delete_court', $adjacent) === 1,
+        'A court deletion is audited and returns its uploaded files for cleanup after commit.');
     $db->query('ROLLBACK TO SAVEPOINT court_addresses');
     [, $foreign] = fixtureBooking($db, $courts['b'], $player, $tomorrow->setTime(10, 0), 'Confirmed');
     foreach (['check_in', 'mark_completed', 'record_refund'] as $action) {

@@ -134,13 +134,23 @@ final class RouteFixtureDatabase
             $this->assertScope($sql, $args, 1);
             if ((!empty($fixture['facility_profile']) || !empty($fixture['created_court_id'])) && $args[0] === 11) {
                 $rows = [['facility_id' => 11]];
+            } elseif (!empty($fixture['court_delete_fixture'])
+                && $args[0] === (str_starts_with($sql, 'SELECT c.facility_id') ? 12 : 11)) {
+                $rows = [['facility_id' => 11]];
             }
         } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE barangay_id')) {
             $rows = [];
         } elseif (str_starts_with($sql, 'SELECT facility_id FROM facilities WHERE')) {
             $rows = [['facility_id' => 11, 'no_show_grace_minutes' => 15]];
         } elseif (str_starts_with($sql, 'SELECT facility_id, listing_status FROM facilities WHERE')) {
-            $rows = [['facility_id' => 11, 'listing_status' => 'Active']];
+            $rows = [['facility_id' => 11, 'listing_status' => $fixture['listing_status'] ?? 'Active']];
+        } elseif (str_starts_with($sql, 'SELECT court_id, facility_id, court_status, weekly_hours_configured')) {
+            if (!empty($fixture['court_delete_fixture']) && $args === [12, 11]) {
+                $rows = [['court_id' => 12, 'facility_id' => 11, 'court_status' => 'Active', 'weekly_hours_configured' => 1,
+                    'barangay_id' => 9, 'address' => '12 Synthetic Court Road', 'court_name' => 'Owner A Court']];
+            }
+        } elseif (str_starts_with($sql, 'SELECT r.reservation_id FROM court_schedules s JOIN reservations r ON r.schedule_id = s.schedule_id')) {
+            $rows = !empty($fixture['court_reservation_history']) && $args === [12] ? [['reservation_id' => 14]] : [];
         } elseif (str_starts_with($sql, 'SELECT barangay_id FROM barangays WHERE')) {
             if ($args === [9]) $rows = [['barangay_id' => 9]];
         } elseif (str_starts_with($sql, 'SELECT court_id FROM courts WHERE')) {
@@ -164,7 +174,8 @@ final class RouteFixtureDatabase
                 'verified_payment' => ($fixture['status'] ?? null) === 'Held' ? '0.00' : '2.00']];
         } elseif (str_contains($sql, 'COUNT(*) AS total FROM facility_owners')) {
             $this->assertScope($sql, $args, 0);
-            $rows = [['total' => !empty($fixture['owner_checkout_view']) && str_contains($sql, 'JOIN users player') ? 1 : 0]];
+            $rows = [['total' => ((!empty($fixture['owner_checkout_view']) && str_contains($sql, 'JOIN users player'))
+                || (!empty($fixture['court_delete_fixture']) && str_contains($sql, 'LEFT JOIN barangays b ON b.barangay_id=c.barangay_id'))) ? 1 : 0]];
         } elseif (str_contains($sql, 'AS today_count')) {
             $this->assertScope($sql, $args, 6);
             $rows = [array_fill_keys(['today_count', 'upcoming', 'receipts_due', 'results_due', 'recorded'], 0)];
@@ -179,7 +190,11 @@ final class RouteFixtureDatabase
             $rows = [['total'=>0]];
         } elseif (str_contains($sql, 'FROM facility_owners a JOIN courts c ON c.facility_id=a.facility_id')) {
             $this->assertScope($sql, $args, 0);
-            $rows = [];
+            $rows = !empty($fixture['court_delete_fixture']) && str_starts_with($sql, 'SELECT c.court_id,c.court_name') ? [[
+                'court_id' => 12, 'court_name' => 'Owner A Court', 'court_status' => 'Active', 'hourly_rate' => '150.00',
+                'deposit_percent' => 20, 'barangay_id' => 9, 'address' => '12 Synthetic Court Road',
+                'barangay_name' => 'Synthetic', 'photo_path' => null,
+            ]] : [];
         } elseif (str_contains($sql, 'AVG(v.rating)')) {
             if ($args !== [1, 2, 3, 4, 5, 6] || !str_contains($sql, "r.reservation_status = 'Completed'")
                 || !str_contains($sql, "rr.decision = 'hidden'") || !str_contains($sql, 'FROM disputes d')) {
@@ -300,6 +315,14 @@ final class RouteFixtureDatabase
             }
         } elseif ($sql === 'SELECT UTC_TIMESTAMP() AS now_utc') {
             $rows = [['now_utc' => $fixture['refund_now'] ?? '2026-12-09 08:14:59']];
+        } elseif (preg_match('/^DELETE FROM (court_date_hours|court_weekly_hours|court_schedules|courts) WHERE court_id = \?$/', $sql)) {
+            if ($args !== [12] || empty($fixture['court_delete_fixture'])) {
+                throw new LogicException('Unexpected court deletion.');
+            }
+            if (!empty($fixture['court_delete_fk_conflict']) && str_starts_with($sql, 'DELETE FROM court_schedules')) {
+                throw new RouteFixtureSqlException('Synthetic dependent record', 1451);
+            }
+            self::$writes[] = [$sql, $args];
         } elseif (preg_match('/^(INSERT|UPDATE) /', $sql)) {
             if (str_starts_with($sql, 'UPDATE reservations r SET reservation_status = \'Cancelled\'')) {
                 $now = gmdate('Y-m-d H:i:s');
