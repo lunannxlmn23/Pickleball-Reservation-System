@@ -127,13 +127,9 @@ function renderAdminAuditLog(array $audit, array $params): void
                 continue;
             }
             if ($key === 'settings' && is_array($value)) {
-                $settingSpans = [];
                 foreach ($value as $sKey => $sVal) {
                     if ($sVal === null || $sVal === '') continue;
-                    $settingSpans[] = $formatAuditSetting((string) $sKey, $sVal);
-                }
-                if ($settingSpans) {
-                    $items[] = '<div class="audit-settings-grid">' . implode('', $settingSpans) . '</div>';
+                    $items[] = $formatAuditSetting((string) $sKey, $sVal);
                 }
                 continue;
             }
@@ -144,7 +140,8 @@ function renderAdminAuditLog(array $audit, array $params): void
                 $parts = [];
                 foreach ($value as $subK => $subV) {
                     if ($subV === null || $subV === '') continue;
-                    $parts[] = is_int($subK) ? (string) $subV : ucwords(str_replace('_', ' ', (string) $subK)) . ': ' . (string) $subV;
+                    $text = is_array($subV) ? json_encode($subV, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : (string) $subV;
+                    $parts[] = is_int($subK) ? $text : ucwords(str_replace('_', ' ', (string) $subK)) . ': ' . $text;
                 }
                 $formatted = implode(', ', $parts);
             } elseif (in_array($key, ['source', 'decision'], true)) {
@@ -161,7 +158,16 @@ function renderAdminAuditLog(array $audit, array $params): void
         if (!$items) {
             return '<span class="pr-muted">—</span>';
         }
-        return '<div class="audit-details-list">' . implode('', $items) . '</div>';
+        $visibleItems = array_slice($items, 0, 2);
+        $extraItems = array_slice($items, 2);
+        $output = '<div class="audit-details-list">' . implode('', $visibleItems) . '</div>';
+        if ($extraItems) {
+            $output .= '<details class="pr-admin-audit-disclosure"><summary>'
+                . '<span class="pr-admin-audit-show">Show ' . count($extraItems) . ' more</span>'
+                . '<span class="pr-admin-audit-hide">Hide details</span></summary>'
+                . '<div class="audit-details-list">' . implode('', $extraItems) . '</div></details>';
+        }
+        return $output;
     };
     ?>
     <?php $hasAuditFilters = adminFilter('actor') !== '' || adminFilter('operation') !== '' || adminFilter('from') !== '' || adminFilter('to') !== ''; ?>
@@ -188,19 +194,34 @@ function renderAdminAuditLog(array $audit, array $params): void
         <?php endif; ?>
     </form>
 
-    <section class="pr-card">
+    <section class="pr-card pr-admin-records pr-admin-audit" aria-labelledby="admin-audit-records-title">
         <div class="pr-card-head">
             <div style="display:flex;align-items:center;gap:10px;">
-                <h2 class="pr-card-title">Audit Records</h2>
+                <h2 class="pr-card-title" id="admin-audit-records-title">Audit Records</h2>
                 <span class="pr-count-pill"><?= number_format((int) $audit['total']) ?> Total</span>
             </div>
         </div>
-        <?php adminTable($audit, ['Actor', 'Action', 'Target', 'Details', 'Time'], $params, static function ($row) use ($formatAuditDetails) { ?>
-            <td><strong><?= h($row['fullname'] ?? ($row['actor_id'] ?? 'System')) ?></strong></td>
-            <td><span class="pr-tag pr-mono"><?= h($row['action_name']) ?></span></td>
-            <td class="pr-mono"><?= h($row['target_type']) ?><?= $row['target_id'] !== null && $row['target_id'] !== '' ? ' #' . h($row['target_id']) : '' ?></td>
-            <td class="pr-small" style="max-width:380px;word-break:break-word;"><?= $formatAuditDetails($row['details'] ?? null) ?></td>
-            <td class="pr-mono"><?= h(adminDate($row['created_at'])) ?></td>
+        <?php adminTable($audit, ['Actor', 'Action', 'Target', 'Time', 'Details'], $params, static function ($row) use ($formatAuditDetails) { ?>
+            <td role="cell">
+                <span class="pr-admin-cell-label" aria-hidden="true">Actor</span>
+                <strong><?= h($row['fullname'] ?? ($row['actor_id'] ?? 'System')) ?></strong>
+            </td>
+            <td role="cell">
+                <span class="pr-admin-cell-label" aria-hidden="true">Action</span>
+                <strong class="pr-admin-audit-action" title="<?= h($row['action_name']) ?>"><?= h(ucfirst(str_replace('_', ' ', $row['action_name']))) ?></strong>
+            </td>
+            <td role="cell">
+                <span class="pr-admin-cell-label" aria-hidden="true">Target</span>
+                <span class="pr-mono"><?= h(ucfirst(str_replace('_', ' ', $row['target_type']))) ?><?= $row['target_id'] !== null && $row['target_id'] !== '' ? ' #' . h($row['target_id']) : '' ?></span>
+            </td>
+            <td role="cell">
+                <span class="pr-admin-cell-label" aria-hidden="true">Time</span>
+                <?php adminRecordTime($row['created_at']); ?>
+            </td>
+            <td role="cell" class="pr-admin-audit-details">
+                <span class="pr-admin-cell-label" aria-hidden="true">Details</span>
+                <?= $formatAuditDetails($row['details'] ?? null) ?>
+            </td>
         <?php }, 'No matching audit records.'); ?>
     </section>
 

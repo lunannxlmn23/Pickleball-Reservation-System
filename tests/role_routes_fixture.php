@@ -95,7 +95,8 @@ final class RouteFixtureDatabase
             $rows = str_starts_with($sql, 'SELECT COUNT(*)') ? [['total' => 1]] : [[
                 'actor_id' => 1, 'fullname' => 'Synthetic Admin', 'action_name' => 'update_platform_rules',
                 'target_type' => 'platform_settings', 'target_id' => null,
-                'details' => '{"settings":{"slot_hold_minutes":15}}', 'created_at' => '2026-01-01 00:00:00',
+                'details' => '{"settings":{"slot_hold_minutes":15,"deposit_min_percent":20,"dispute_window_hours":48}}',
+                'created_at' => '2026-01-01 00:00:00',
             ]];
         } elseif (str_starts_with($sql, 'SELECT f.facility_id, f.facility_name, f.facility_type')) {
             $this->assertScope($sql, $args, 0);

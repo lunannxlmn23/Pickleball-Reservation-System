@@ -210,6 +210,9 @@ PHP);
     request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'disputes', 'dispute' => '1']], 404);
     $adminPanel = request('admin/dashboard.php', ['role' => 'admin'], 200);
     verify(!str_contains($adminPanel['body'], 'view=disputes'), 'Admin navigation omits the Disputes section.');
+    verify(preg_match('/aria-label="Platform governance overview".*<div class="admin-dashboard-grid">/s', $adminPanel['body']) === 1
+        && substr_count($adminPanel['body'], 'aria-label="Platform governance overview"') === 1,
+        'The Admin dashboard shows the four summary cards once, above its review queues.');
     foreach (['applications', 'listings', 'users', 'disputes', 'payments', 'platform_rules', 'audit_log', 'settings', 'reports'] as $view) {
         foreach ([null, 'owner', 'player'] as $role) {
             request('admin/dashboard.php', ['role' => $role, 'query' => ['view' => $view]], 403);
@@ -291,8 +294,10 @@ PHP);
     verify(str_contains($reports['body'], 'No review reports match this filter.'), 'Admin report queue renders its empty state.');
     request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'reports', 'status' => 'invalid']], 400);
     $adminAudit = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'audit_log']], 200)['body'];
-    verify(str_contains($adminAudit, 'Synthetic Admin') && str_contains($adminAudit, '15 min'),
-        'The Admin audit view renders its loaded audit records.');
+    verify(str_contains($adminAudit, 'Synthetic Admin') && str_contains($adminAudit, '15 min')
+        && str_contains($adminAudit, '<details class="pr-admin-audit-disclosure">')
+        && str_contains($adminAudit, '48 hrs'),
+        'The Admin audit view shows a useful preview and makes additional details available.');
     $adminSettings = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'settings']], 200)['body'];
     verify(str_contains($adminSettings, 'name="id" value="1"') && str_contains($adminSettings, 'value="Synthetic User"'),
         'The Admin settings view uses the signed-in account for profile forms.');
@@ -370,6 +375,26 @@ PHP);
     ], 503);
     verify(str_contains($partial['body'], 'This page requires a database upgrade.'),
         'The Admin dashboard must report its missing required schema.');
+    $platformRules = request('admin/dashboard.php', ['role' => 'admin', 'query' => ['view' => 'platform_rules']], 200)['body'];
+    verify(!str_contains($platformRules, 'Hold &amp; Cancellation Timing')
+        && !str_contains($platformRules, 'name="slot_hold_minutes"')
+        && !str_contains($platformRules, 'name="cancellation_window_hours"')
+        && str_contains($platformRules, 'name="default_deposit_percent"'),
+        'Platform Rules displays the remaining settings without the timing controls.');
+    $editableRules = [
+        'deposit_min_percent' => '20', 'deposit_max_percent' => '100', 'default_deposit_percent' => '25',
+        'default_no_show_grace_minutes' => '15', 'dispute_window_hours' => '48', 'overdue_refund_days' => '7',
+    ];
+    $savedRules = request('admin/actions.php', ['role' => 'admin', 'method' => 'POST',
+        'post' => ['action' => 'save_platform_settings', 'csrf_token' => 'fixture-token'] + $editableRules], 200);
+    $updatedRuleKeys = [];
+    foreach ($savedRules['writes'] as [$sql, $args]) {
+        if (str_starts_with($sql, 'UPDATE platform_settings')) {
+            $updatedRuleKeys[] = $args[2];
+        }
+    }
+    verify($savedRules['transaction'] === 'committed' && $updatedRuleKeys === array_keys($editableRules),
+        'Saving the remaining editable rules must leave the timing settings untouched.');
     foreach (['platform_rules' => 'missing_settings', 'audit_log' => 'missing_audit'] as $view => $condition) {
         $partial = request('admin/dashboard.php', ['role' => 'admin', $condition => true, 'query' => ['view' => $view]], 503);
         verify(str_contains($partial['body'], 'This page requires a database upgrade.'),

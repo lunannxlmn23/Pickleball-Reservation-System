@@ -103,6 +103,9 @@ function adminRuleValues(array $input): array
 {
     $values = [];
     foreach (ADMIN_RULE_LIMITS as $key => [$min, $max]) {
+        if (!array_key_exists($key, $input) && in_array($key, ['slot_hold_minutes', 'cancellation_window_hours'], true)) {
+            continue;
+        }
         $value = filter_var($input[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
         if ($value === false) {
             throw new AdminError('Check the value for ' . str_replace('_', ' ', $key) . '.', 400);

@@ -102,6 +102,167 @@
     outline-offset: -2px;
 }
 
+.pr-admin-records .pr-table {
+    table-layout: fixed;
+}
+
+.pr-dashboard-shell .pr-table .pr-admin-empty-row td {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--pr-muted);
+}
+
+.pr-admin-records .pr-table th,
+.pr-admin-records .pr-table td {
+    padding: 13px clamp(10px, 1.35vw, 20px);
+    vertical-align: top;
+}
+
+.pr-admin-records .pr-table td {
+    overflow-wrap: anywhere;
+}
+
+.pr-admin-records .pr-table td strong {
+    font-weight: 650;
+}
+
+.pr-admin-applications th:nth-child(1) { width: 23%; }
+.pr-admin-applications th:nth-child(2) { width: 13%; }
+.pr-admin-applications th:nth-child(3) { width: 26%; }
+.pr-admin-applications th:nth-child(4) { width: 22%; }
+.pr-admin-audit th:nth-child(1) { width: 18%; }
+.pr-admin-audit th:nth-child(2) { width: 19%; }
+.pr-admin-audit th:nth-child(3) { width: 14%; }
+.pr-admin-audit th:nth-child(4) { width: 15%; }
+
+.pr-admin-applicant-link,
+.pr-admin-audit-action {
+    color: var(--pr-forest);
+}
+
+.pr-admin-applicant-link:hover,
+.pr-admin-document-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.pr-admin-record-time {
+    display: grid;
+    gap: 2px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pr-application-documents {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+}
+
+.pr-admin-document-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    font-weight: 600;
+}
+
+.pr-admin-application-status .pr-action-group {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+}
+
+.pr-admin-cell-label {
+    display: none;
+}
+
+.audit-details-list {
+    display: grid;
+    gap: 4px;
+    color: var(--pr-ink-secondary);
+}
+
+.audit-detail-label {
+    font-weight: 650;
+    color: var(--pr-ink);
+}
+
+.pr-admin-audit-disclosure {
+    margin-block-start: 5px;
+}
+
+.pr-admin-audit-disclosure summary {
+    min-height: 30px;
+    align-content: center;
+    color: var(--pr-forest);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pr-admin-audit-disclosure > .audit-details-list {
+    margin-block-start: 4px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--pr-border-strong);
+}
+
+.pr-admin-audit-disclosure:not([open]) .pr-admin-audit-hide,
+.pr-admin-audit-disclosure[open] .pr-admin-audit-show {
+    display: none;
+}
+
+@media (max-width: 767px) {
+    .pr-admin-records :is(.pr-table, tbody) {
+        display: block;
+    }
+
+    .pr-admin-records thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .pr-admin-records tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+        padding: 14px 16px;
+        gap: 12px 16px;
+    }
+
+    .pr-admin-records tbody tr + tr {
+        border-block-start: 1px solid var(--pr-border);
+    }
+
+    .pr-dashboard-shell .pr-admin-records .pr-table td {
+        display: block;
+        padding: 0;
+        border: 0;
+    }
+
+    .pr-admin-records :is(.pr-admin-applicant, .pr-admin-documents, .pr-admin-application-status, .pr-admin-audit-details, .pr-admin-empty-row td) {
+        grid-column: 1 / -1;
+    }
+
+    .pr-admin-cell-label {
+        display: block;
+        margin-block-end: 3px;
+        color: var(--pr-ink-secondary);
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .pr-admin-document-link,
+    .pr-admin-audit-disclosure summary,
+    .pr-admin-application-status .pr-btn {
+        min-height: 44px;
+    }
+
+    .pr-admin-records .pr-table .pr-admin-empty-row td {
+        padding: 10px 0;
+    }
+}
+
 .pr-dashboard-shell .pr-filter-bar {
     background: var(--pr-surface-hover);
 }
