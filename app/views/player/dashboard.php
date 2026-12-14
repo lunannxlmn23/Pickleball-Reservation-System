@@ -308,6 +308,45 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
         <h1 class="pr-page-title">Player Dashboard</h1>
     </header>
 
+    <section class="pr-metrics pr-workspace-metrics" aria-label="Booking activity">
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Upcoming Reservations</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $metrics['upcoming']) ?></p>
+            </div>
+        </article>
+
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Total Bookings</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $metrics['total']) ?></p>
+            </div>
+        </article>
+
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Available Courts Today</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $available) ?></p>
+                <p class="pr-metric-sub"><?= (int) $available === 1 ? 'Court' : 'Courts' ?></p>
+            </div>
+        </article>
+
+        <article class="pr-metric-card">
+            <div class="pr-metric-top">
+                <span class="pr-metric-label">Cancelled Bookings</span>
+            </div>
+            <div>
+                <p class="pr-metric-value"><?= number_format((int) $metrics['cancelled']) ?></p>
+            </div>
+        </article>
+    </section>
+
     <section class="pr-card pr-workspace-focus pr-today-courts-section" aria-labelledby="player-today-courts">
         <div class="pr-card-head">
             <div>
@@ -358,45 +397,6 @@ function renderPlayerDashboard(string $view, string $step, ?int $id, array $data
                 <?= pr_icon('arrow-right', 'pr-icon pr-icon--sm') ?>
             </a>
         </footer>
-    </section>
-
-    <section class="pr-metrics pr-workspace-metrics" aria-label="Booking activity">
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Upcoming Reservations</span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $metrics['upcoming']) ?></p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Total Bookings</span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $metrics['total']) ?></p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Available Courts Today</span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $available) ?></p>
-                <p class="pr-metric-sub"><?= (int) $available === 1 ? 'Court' : 'Courts' ?></p>
-            </div>
-        </article>
-
-        <article class="pr-metric-card">
-            <div class="pr-metric-top">
-                <span class="pr-metric-label">Cancelled Bookings</span>
-            </div>
-            <div>
-                <p class="pr-metric-value"><?= number_format((int) $metrics['cancelled']) ?></p>
-            </div>
-        </article>
     </section>
 
 <?php elseif ($view === 'book'): ?>
